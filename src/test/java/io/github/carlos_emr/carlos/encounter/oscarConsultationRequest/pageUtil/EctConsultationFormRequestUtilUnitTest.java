@@ -27,6 +27,7 @@ import io.github.carlos_emr.carlos.commn.dao.ConsultationServiceDao;
 import io.github.carlos_emr.carlos.commn.dao.ContactDao;
 import io.github.carlos_emr.carlos.commn.dao.FaxClientLogDao;
 import io.github.carlos_emr.carlos.commn.dao.FaxJobDao;
+import io.github.carlos_emr.carlos.commn.model.ConsultationServices;
 import io.github.carlos_emr.carlos.commn.model.Demographic;
 import io.github.carlos_emr.carlos.commn.model.DemographicExt;
 import io.github.carlos_emr.carlos.commn.model.DemographicExt.DemographicProperty;
@@ -43,6 +44,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -130,5 +132,39 @@ class EctConsultationFormRequestUtilUnitTest extends CarlosUnitTestBase {
         assertThat(patientFound).isTrue();
         assertThat(consultationFormRequestUtil.getPatientAddress())
                 .isEqualTo("12 &lt;Main&gt;\nToronto,ON\nA1A 1A1");
+    }
+
+    @Test
+    @DisplayName("should return blank service name when service id is blank")
+    void shouldReturnBlankServiceName_whenServiceIdBlank() {
+        assertThat(consultationFormRequestUtil.getServiceName("")).isEmpty();
+
+        verifyNoInteractions(mockConsultationServiceDao);
+    }
+
+    @Test
+    @DisplayName("should return blank service name when service id is malformed")
+    void shouldReturnBlankServiceName_whenServiceIdMalformed() {
+        assertThat(consultationFormRequestUtil.getServiceName("legacy")).isEmpty();
+
+        verifyNoInteractions(mockConsultationServiceDao);
+    }
+
+    @Test
+    @DisplayName("should return blank service name when service id is null sentinel")
+    void shouldReturnBlankServiceName_whenServiceIdIsNullSentinel() {
+        assertThat(consultationFormRequestUtil.getServiceName(" NuLl ")).isEmpty();
+
+        verifyNoInteractions(mockConsultationServiceDao);
+    }
+
+    @Test
+    @DisplayName("should return service name when service exists")
+    void shouldReturnServiceName_whenServiceExists() {
+        ConsultationServices service = new ConsultationServices();
+        service.setServiceDesc("Cardiology");
+        when(mockConsultationServiceDao.find(5)).thenReturn(service);
+
+        assertThat(consultationFormRequestUtil.getServiceName("5")).isEqualTo("Cardiology");
     }
 }

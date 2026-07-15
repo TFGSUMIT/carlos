@@ -4,16 +4,22 @@ import io.github.carlos_emr.carlos.managers.*;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.interactive.form.PDAcroForm;
+import org.apache.logging.log4j.Logger;
 import io.github.carlos_emr.carlos.commn.dao.ConsultDocsDao;
+import io.github.carlos_emr.carlos.commn.dao.ConsultationRequestDao;
 import io.github.carlos_emr.carlos.commn.dao.EFormDocsDao;
 import io.github.carlos_emr.carlos.commn.model.ConsultDocs;
 import io.github.carlos_emr.carlos.commn.model.EFormData;
 import io.github.carlos_emr.carlos.commn.model.EFormDocs;
+import io.github.carlos_emr.carlos.consultation.ConsultationDemographicResolver;
+import io.github.carlos_emr.carlos.consultation.ConsultationDemographicResolver.Resolution;
 import io.github.carlos_emr.carlos.hospitalReportManager.HRMUtil;
 import io.github.carlos_emr.carlos.commn.model.enumerator.DocumentType;
 import io.github.carlos_emr.carlos.documentManager.data.AttachmentLabResultData;
 import io.github.carlos_emr.carlos.utility.DateUtils;
+import io.github.carlos_emr.carlos.utility.LogSafe;
 import io.github.carlos_emr.carlos.utility.LoggedInInfo;
+import io.github.carlos_emr.carlos.utility.MiscUtils;
 import io.github.carlos_emr.carlos.utility.PDFGenerationException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -65,8 +71,16 @@ import java.util.*;
  */
 @Service
 public class DocumentAttachmentManagerImpl implements DocumentAttachmentManager {
+    private static final Logger logger = MiscUtils.getLogger();
+    private static final String ATTR_DEMOGRAPHIC_ID = "demographicId";
+    private static final String MISSING_ATTACHMENT_METADATA = "missing attachment metadata";
+    private static final String UNREADABLE_TEMPORARY_PDF = "unreadable temporary PDF";
+    private static final String MISSING_CONSULT_SECURITY_OBJECT = "missing required sec object (_con)";
+
     @Autowired
     private ConsultDocsDao consultDocsDao;
+    @Autowired
+    private ConsultationRequestDao consultationRequestDao;
     @Autowired
     private EFormDocsDao eFormDocsDao;
 
@@ -78,12 +92,16 @@ public class DocumentAttachmentManagerImpl implements DocumentAttachmentManager 
     private EformDataManager eformDataManager;
     @Autowired
     private FormsManager formsManager;
-    @Autowired
-    private LabManager labManager;
+    private final LabManager labManager;
     @Autowired
     private NioFileManager nioFileManager;
     @Autowired
     private SecurityInfoManager securityInfoManager;
+
+    @Autowired
+    public DocumentAttachmentManagerImpl(LabManager labManager) {
+        this.labManager = labManager;
+    }
 
     // @Autowired
     // public void setEformDataManager(EformDataManager eformDataManager) {
@@ -102,11 +120,11 @@ public class DocumentAttachmentManagerImpl implements DocumentAttachmentManager 
      * @param documentType DocumentType the type of documents to retrieve (e.g., DOC, LAB, EFORM, HRM, FORM)
      * @param demographicNo Integer the patient's demographic number for security validation
      * @return List&lt;String&gt; a list of document IDs as strings attached to the consultation request
-     * @throws RuntimeException if the user lacks the required "_con" read privilege
+     * @throws SecurityException if the user lacks the required "_con" read privilege
      */
     public List<String> getConsultAttachments(LoggedInInfo loggedInInfo, Integer requestId, DocumentType documentType, Integer demographicNo) {
         if (!securityInfoManager.hasPrivilege(loggedInInfo, "_con", SecurityInfoManager.READ, demographicNo)) {
-            throw new RuntimeException("missing required sec object (_con)");
+            throw new SecurityException(MISSING_CONSULT_SECURITY_OBJECT);
         }
 
         List<String> consultAttachments = new ArrayList<>();
@@ -302,11 +320,11 @@ public class DocumentAttachmentManagerImpl implements DocumentAttachmentManager 
      * @param providerNo String the provider number performing the attachment operation
      * @param requestId Integer the unique identifier of the consultation request
      * @param demographicNo Integer the patient's demographic number for security validation
-     * @throws RuntimeException if the user lacks the required "_con" write privilege
+     * @throws SecurityException if the user lacks the required "_con" write privilege
      */
     public void attachToConsult(LoggedInInfo loggedInInfo, DocumentType documentType, String[] attachments, String providerNo, Integer requestId, Integer demographicNo) {
         if (!securityInfoManager.hasPrivilege(loggedInInfo, "_con", SecurityInfoManager.WRITE, demographicNo)) {
-            throw new RuntimeException("missing required sec object (_con)");
+            throw new SecurityException(MISSING_CONSULT_SECURITY_OBJECT);
         }
 
         DocumentAttach documentAttach = new DocumentAttach();
@@ -330,11 +348,11 @@ public class DocumentAttachmentManagerImpl implements DocumentAttachmentManager 
      * @param demographicNo Integer the patient's demographic number for security validation
      * @param editOnOcean Boolean when true, registers attachments for OceanMD transmission;
      *                            when false, performs standard local attachment only
-     * @throws RuntimeException if the user lacks the required "_con" write privilege
+     * @throws SecurityException if the user lacks the required "_con" write privilege
      */
     public void attachToConsult(LoggedInInfo loggedInInfo, DocumentType documentType, String[] attachments, String providerNo, Integer requestId, Integer demographicNo, Boolean editOnOcean) {
         if (!securityInfoManager.hasPrivilege(loggedInInfo, "_con", SecurityInfoManager.WRITE, demographicNo)) {
-            throw new RuntimeException("missing required sec object (_con)");
+            throw new SecurityException(MISSING_CONSULT_SECURITY_OBJECT);
         }
 
         DocumentAttach documentAttach = new DocumentAttach(demographicNo, editOnOcean);
@@ -379,9 +397,16 @@ public class DocumentAttachmentManagerImpl implements DocumentAttachmentManager 
      * @throws PDFGenerationException if an error occurs during PDF concatenation or form field flattening
      */
     public Path concatPDF(ArrayList<Object> pdfDocumentList) throws PDFGenerationException {
+        return concatPDF(pdfDocumentList, null);
+    }
+
+    private Path concatPDF(ArrayList<Object> pdfDocumentList, List<String> attachmentWarnings) throws PDFGenerationException {
         Path path = null;
         try (ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
-            ConcatPDF.concat(pdfDocumentList, outputStream);
+            int skippedFiles = ConcatPDF.concat(pdfDocumentList, outputStream);
+            if (skippedFiles > 0 && attachmentWarnings != null) {
+                attachmentWarnings.add(skippedFiles + " attachment PDF" + (skippedFiles == 1 ? "" : "s") + " could not be included in the merged preview.");
+            }
             path = nioFileManager.saveTempFile("combinedPDF_" + new Date().getTime(), outputStream);
             flattenPDFFormFields(path);
         } catch (IOException e) {
@@ -463,9 +488,12 @@ public class DocumentAttachmentManagerImpl implements DocumentAttachmentManager 
      */
     public Path renderConsultationFormWithAttachments(HttpServletRequest request, HttpServletResponse response) throws PDFGenerationException {
         LoggedInInfo loggedInInfo = LoggedInInfo.getLoggedInInfoFromSession(request);
-        String requestId = (String) request.getAttribute("reqId");
-        String demographicId = (String) request.getAttribute("demographicId");
+        String requestId = attributeToString(request.getAttribute("reqId"));
+        String demographicId = resolveConsultationDemographicId(requestId, attributeToString(request.getAttribute(ATTR_DEMOGRAPHIC_ID)));
+        request.setAttribute(ATTR_DEMOGRAPHIC_ID, demographicId);
         Path consultationFormPDFPath = consultationManager.renderConsultationForm(request);
+        List<String> attachmentWarnings = initializeAttachmentWarnings(request);
+        recordUnavailableConsultAttachmentWarnings(requestId, attachmentWarnings);
 
         List<EFormData> attachedEForms = consultationManager.getAttachedEForms(requestId);
         List<EDoc> attachedEDocs = EDocUtil.listDocs(loggedInInfo, demographicId, requestId, EDocUtil.ATTACHED);
@@ -475,14 +503,14 @@ public class DocumentAttachmentManagerImpl implements DocumentAttachmentManager 
         List<EctFormData.PatientForm> attachedForms = consultationManager.getAttachedForms(loggedInInfo, Integer.parseInt(requestId), Integer.parseInt(demographicId));
 
         ArrayList<Object> pdfDocumentList = new ArrayList<>();
-        pdfDocumentList.add(consultationFormPDFPath.toString());
-        attachEFormPDFs(loggedInInfo, attachedEForms, pdfDocumentList);
-        attachEDocPDFs(loggedInInfo, attachedEDocs, pdfDocumentList);
-        attachLabPDFs(loggedInInfo, attachedLabs, pdfDocumentList);
-        attachHRMPDFs(loggedInInfo, attachedHRMs, pdfDocumentList);
-        attachFormPDFs(request, response, attachedForms, pdfDocumentList);
+        addPrimaryPdf(pdfDocumentList, consultationFormPDFPath, "consultation form");
+        attachEFormPDFs(loggedInInfo, attachedEForms, pdfDocumentList, attachmentWarnings);
+        attachEDocPDFs(loggedInInfo, attachedEDocs, pdfDocumentList, attachmentWarnings);
+        attachLabPDFs(loggedInInfo, attachedLabs, pdfDocumentList, attachmentWarnings);
+        attachHRMPDFs(loggedInInfo, attachedHRMs, pdfDocumentList, attachmentWarnings);
+        attachFormPDFs(request, response, attachedForms, pdfDocumentList, attachmentWarnings);
 
-        return concatPDF(pdfDocumentList);
+        return concatPDF(pdfDocumentList, attachmentWarnings);
     }
 
     /**
@@ -504,9 +532,10 @@ public class DocumentAttachmentManagerImpl implements DocumentAttachmentManager 
      */
     public Path renderEFormWithAttachments(HttpServletRequest request, HttpServletResponse response) throws PDFGenerationException {
         LoggedInInfo loggedInInfo = LoggedInInfo.getLoggedInInfoFromSession(request);
-        String fdid = (String) request.getAttribute("fdid");
-        String demographicId = (String) request.getAttribute("demographicId");
+        String fdid = attributeToString(request.getAttribute("fdid"));
+        String demographicId = attributeToString(request.getAttribute(ATTR_DEMOGRAPHIC_ID));
         Path eFormPath = eformDataManager.createEformPDF(loggedInInfo, Integer.parseInt(fdid));
+        List<String> attachmentWarnings = initializeAttachmentWarnings(request);
 
         List<EFormData> attachedEForms = EFormUtil.listPatientEformsCurrentAttachedToEForm(fdid);
         List<EDoc> attachedEDocs = EDocUtil.listDocsAttachedToEForm(loggedInInfo, demographicId, fdid, EDocUtil.ATTACHED);
@@ -516,14 +545,35 @@ public class DocumentAttachmentManagerImpl implements DocumentAttachmentManager 
         List<EctFormData.PatientForm> attachedForms = eformDataManager.getFormsAttachedToEForm(loggedInInfo, fdid, demographicId);
 
         ArrayList<Object> pdfDocumentList = new ArrayList<>();
-        pdfDocumentList.add(eFormPath.toString());
-        attachEFormPDFs(loggedInInfo, attachedEForms, pdfDocumentList);
-        attachEDocPDFs(loggedInInfo, attachedEDocs, pdfDocumentList);
-        attachLabPDFs(loggedInInfo, attachedLabs, pdfDocumentList);
-        attachHRMPDFs(loggedInInfo, attachedHRMs, pdfDocumentList);
-        attachFormPDFs(request, response, attachedForms, pdfDocumentList);
+        addPrimaryPdf(pdfDocumentList, eFormPath, "eForm");
+        attachEFormPDFs(loggedInInfo, attachedEForms, pdfDocumentList, attachmentWarnings);
+        attachEDocPDFs(loggedInInfo, attachedEDocs, pdfDocumentList, attachmentWarnings);
+        attachLabPDFs(loggedInInfo, attachedLabs, pdfDocumentList, attachmentWarnings);
+        attachHRMPDFs(loggedInInfo, attachedHRMs, pdfDocumentList, attachmentWarnings);
+        attachFormPDFs(request, response, attachedForms, pdfDocumentList, attachmentWarnings);
 
-        return concatPDF(pdfDocumentList);
+        return concatPDF(pdfDocumentList, attachmentWarnings);
+    }
+
+    private void addPrimaryPdf(ArrayList<Object> pdfDocumentList, Path primaryPdfPath, String primaryLabel) throws PDFGenerationException {
+        validatePrimaryPdf(primaryPdfPath, primaryLabel);
+        pdfDocumentList.add(primaryPdfPath.toString());
+    }
+
+    private void validatePrimaryPdf(Path primaryPdfPath, String primaryLabel) throws PDFGenerationException {
+        if (primaryPdfPath == null || !Files.isReadable(primaryPdfPath)) {
+            throw new PDFGenerationException("The primary " + primaryLabel + " PDF is unavailable.");
+        }
+        try (ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            ArrayList<Object> primaryOnly = new ArrayList<>();
+            primaryOnly.add(primaryPdfPath.toString());
+            int skippedFiles = ConcatPDF.concat(primaryOnly, outputStream);
+            if (skippedFiles > 0 || outputStream.size() == 0) {
+                throw new PDFGenerationException("The primary " + primaryLabel + " PDF could not be included.");
+            }
+        } catch (IOException e) {
+            throw new PDFGenerationException("The primary " + primaryLabel + " PDF could not be included.", e);
+        }
     }
 
     /**
@@ -541,8 +591,8 @@ public class DocumentAttachmentManagerImpl implements DocumentAttachmentManager 
      */
     public Integer saveEFormAsEDoc(HttpServletRequest request, HttpServletResponse response) throws PDFGenerationException {
         LoggedInInfo loggedInInfo = LoggedInInfo.getLoggedInInfoFromSession(request);
-        String fdid = (String) request.getAttribute("fdid");
-        String demographicId = (String) request.getAttribute("demographicId");
+        String fdid = attributeToString(request.getAttribute("fdid"));
+        String demographicId = attributeToString(request.getAttribute(ATTR_DEMOGRAPHIC_ID));
         Path eFormPath = renderEFormWithAttachments(request, response);
         return eformDataManager.saveEFormWithAttachmentsAsEDoc(loggedInInfo, fdid, demographicId, eFormPath);
     }
@@ -598,39 +648,228 @@ public class DocumentAttachmentManagerImpl implements DocumentAttachmentManager 
         return path;
     }
 
-    private void attachEFormPDFs(LoggedInInfo loggedInInfo, List<EFormData> attachedEForms, ArrayList<Object> pdfDocumentList) throws PDFGenerationException {
+    private void attachEFormPDFs(LoggedInInfo loggedInInfo, List<EFormData> attachedEForms, ArrayList<Object> pdfDocumentList, List<String> attachmentWarnings) throws PDFGenerationException {
+        if (attachedEForms == null) {
+            return;
+        }
         for (EFormData eForm : attachedEForms) {
-            Path path = renderDocument(loggedInInfo, DocumentType.EFORM, eForm.getId());
-            pdfDocumentList.add(path.toString());
+            if (eForm == null) {
+                recordSkippedAttachment(attachmentWarnings, DocumentType.EFORM, null, MISSING_ATTACHMENT_METADATA);
+                continue;
+            }
+            Integer eFormId = eForm.getId();
+            addRenderedAttachmentPDF(pdfDocumentList, attachmentWarnings, DocumentType.EFORM, eFormId,
+                    () -> renderDocument(loggedInInfo, DocumentType.EFORM, eFormId));
         }
     }
 
-    private void attachEDocPDFs(LoggedInInfo loggedInInfo, List<EDoc> attachedEDocs, ArrayList<Object> pdfDocumentList) throws PDFGenerationException {
+    private void attachEDocPDFs(LoggedInInfo loggedInInfo, List<EDoc> attachedEDocs, ArrayList<Object> pdfDocumentList, List<String> attachmentWarnings) throws PDFGenerationException {
+        if (attachedEDocs == null) {
+            return;
+        }
         for (EDoc eDoc : attachedEDocs) {
-            Path path = documentManager.renderDocument(loggedInInfo, eDoc);
-            pdfDocumentList.add(path.toString());
+            if (eDoc == null) {
+                recordSkippedAttachment(attachmentWarnings, DocumentType.DOC, null, MISSING_ATTACHMENT_METADATA);
+                continue;
+            }
+            String docId = eDoc.getDocId();
+            addRenderedAttachmentPDF(pdfDocumentList, attachmentWarnings, DocumentType.DOC, docId,
+                    () -> documentManager.renderDocument(loggedInInfo, eDoc));
         }
     }
 
-    private void attachLabPDFs(LoggedInInfo loggedInInfo, List<LabResultData> attachedLabs, ArrayList<Object> pdfDocumentList) throws PDFGenerationException {
+    private void attachLabPDFs(LoggedInInfo loggedInInfo, List<LabResultData> attachedLabs, ArrayList<Object> pdfDocumentList, List<String> attachmentWarnings) throws PDFGenerationException {
+        if (attachedLabs == null) {
+            return;
+        }
         for (LabResultData lab : attachedLabs) {
-            Path path = renderDocument(loggedInInfo, DocumentType.LAB, Integer.parseInt(lab.getSegmentID()));
-            pdfDocumentList.add(path.toString());
+            if (lab == null) {
+                recordSkippedAttachment(attachmentWarnings, DocumentType.LAB, null, MISSING_ATTACHMENT_METADATA);
+            } else {
+                attachLabPDF(loggedInInfo, lab, pdfDocumentList, attachmentWarnings);
+            }
         }
     }
 
-    private void attachHRMPDFs(LoggedInInfo loggedInInfo, ArrayList<HashMap<String, ? extends Object>> attachedHRMs, ArrayList<Object> pdfDocumentList) throws PDFGenerationException {
+    private void attachLabPDF(LoggedInInfo loggedInInfo, LabResultData lab, ArrayList<Object> pdfDocumentList,
+            List<String> attachmentWarnings) throws PDFGenerationException {
+        String labId = lab.getSegmentID();
+        try {
+            Integer parsedLabId = Integer.valueOf(labId);
+            addRenderedAttachmentPDF(pdfDocumentList, attachmentWarnings, DocumentType.LAB, labId,
+                    () -> renderDocument(loggedInInfo, DocumentType.LAB, parsedLabId));
+        } catch (NumberFormatException e) {
+            recordSkippedAttachment(attachmentWarnings, DocumentType.LAB, labId, "invalid lab segment id");
+        }
+    }
+
+    private void attachHRMPDFs(LoggedInInfo loggedInInfo, ArrayList<HashMap<String, ? extends Object>> attachedHRMs, ArrayList<Object> pdfDocumentList, List<String> attachmentWarnings) throws PDFGenerationException {
+        if (attachedHRMs == null) {
+            return;
+        }
         for (HashMap<String, ?> hrm : attachedHRMs) {
-            Path path = renderDocument(loggedInInfo, DocumentType.HRM, (Integer) hrm.get("id"));
-            pdfDocumentList.add(path.toString());
+            Integer hrmId = getHrmAttachmentId(hrm);
+            if (hrmId == null) {
+                recordSkippedAttachment(attachmentWarnings, DocumentType.HRM, null, MISSING_ATTACHMENT_METADATA);
+                continue;
+            }
+            addRenderedAttachmentPDF(pdfDocumentList, attachmentWarnings, DocumentType.HRM, hrmId,
+                    () -> renderDocument(loggedInInfo, DocumentType.HRM, hrmId));
         }
     }
 
-    private void attachFormPDFs(HttpServletRequest request, HttpServletResponse response, List<EctFormData.PatientForm> attachedForms, ArrayList<Object> pdfDocumentList) throws PDFGenerationException {
-        for (EctFormData.PatientForm form : attachedForms) {
-            Path path = formsManager.renderForm(request, response, form);
-            pdfDocumentList.add(path.toString());
+    private static Integer getHrmAttachmentId(HashMap<String, ?> hrm) {
+        if (hrm == null) {
+            return null;
         }
+        Object hrmId = hrm.get("id");
+        if (hrmId instanceof Number) {
+            return ((Number) hrmId).intValue();
+        }
+        if (hrmId instanceof String) {
+            try {
+                return Integer.valueOf((String) hrmId);
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private void attachFormPDFs(HttpServletRequest request, HttpServletResponse response, List<EctFormData.PatientForm> attachedForms, ArrayList<Object> pdfDocumentList, List<String> attachmentWarnings) throws PDFGenerationException {
+        if (attachedForms == null) {
+            return;
+        }
+        if (Boolean.TRUE.equals(request.getAttribute(SKIP_FORM_ATTACHMENT_RENDERING_ATTRIBUTE))) {
+            for (EctFormData.PatientForm form : attachedForms) {
+                String formId = form == null ? null : form.getFormId();
+                recordSkippedAttachment(attachmentWarnings, DocumentType.FORM, formId,
+                        "form attachment rendering skipped for consultation AJAX preview");
+            }
+            return;
+        }
+        for (EctFormData.PatientForm form : attachedForms) {
+            if (form == null) {
+                recordSkippedAttachment(attachmentWarnings, DocumentType.FORM, null, MISSING_ATTACHMENT_METADATA);
+                continue;
+            }
+            String formId = form.getFormId();
+            addRenderedAttachmentPDF(pdfDocumentList, attachmentWarnings, DocumentType.FORM, formId,
+                    () -> formsManager.renderForm(request, response, form));
+        }
+    }
+
+    private List<String> initializeAttachmentWarnings(HttpServletRequest request) {
+        List<String> attachmentWarnings = new ArrayList<>();
+        request.setAttribute(ATTACHMENT_WARNINGS_ATTRIBUTE, attachmentWarnings);
+        return attachmentWarnings;
+    }
+
+    private String attributeToString(Object attribute) {
+        return Objects.toString(attribute, null);
+    }
+
+    private String resolveConsultationDemographicId(String requestId, String requestDemographicId) throws PDFGenerationException {
+        Resolution resolution = ConsultationDemographicResolver.resolve(consultationRequestDao, requestId,
+                requestDemographicId, "PDF", logger);
+        if (resolution.isResolved()) {
+            return resolution.demographicId();
+        }
+        if (resolution.failureReason() == ConsultationDemographicResolver.FailureReason.MISSING_REQUEST_ID) {
+            throw new PDFGenerationException("Consultation request id is required for PDF generation.");
+        }
+        if (resolution.failureReason() == ConsultationDemographicResolver.FailureReason.INVALID_REQUEST_ID) {
+            throw new PDFGenerationException("Consultation request id is invalid for PDF generation.", resolution.cause());
+        }
+        throw new PDFGenerationException("Consultation request could not be loaded for PDF generation.");
+    }
+
+    private void recordUnavailableConsultAttachmentWarnings(String requestId, List<String> attachmentWarnings) {
+        Integer consultRequestId;
+        try {
+            consultRequestId = Integer.valueOf(requestId);
+        } catch (NumberFormatException e) {
+            logger.warn("Skipped unavailable consult attachment lookup for invalid requestId={}", LogSafe.sanitize(requestId));
+            return;
+        }
+        List<ConsultDocs> unavailableAttachments = consultDocsDao.findUnavailableActiveConsultAttachments(consultRequestId);
+        if (unavailableAttachments == null) {
+            return;
+        }
+        for (ConsultDocs consultDoc : unavailableAttachments) {
+            if (consultDoc == null) {
+                continue;
+            }
+            recordSkippedAttachment(attachmentWarnings, documentTypeFromConsultDoc(consultDoc),
+                    consultDoc.getDocumentNo(), "unavailable consult attachment target");
+        }
+    }
+
+    private DocumentType documentTypeFromConsultDoc(ConsultDocs consultDoc) {
+        switch (consultDoc.getDocType()) {
+            case ConsultDocs.DOCTYPE_EFORM:
+                return DocumentType.EFORM;
+            case ConsultDocs.DOCTYPE_DOC:
+                return DocumentType.DOC;
+            case ConsultDocs.DOCTYPE_LAB:
+                return DocumentType.LAB;
+            default:
+                return null;
+        }
+    }
+
+    private void addRenderedAttachmentPDF(ArrayList<Object> pdfDocumentList, List<String> attachmentWarnings, DocumentType documentType, Object documentId, AttachmentRenderer renderer) throws PDFGenerationException {
+        try {
+            Path path = renderer.render();
+            if (path == null || !Files.isReadable(path)) {
+                recordSkippedAttachment(attachmentWarnings, documentType, documentId, UNREADABLE_TEMPORARY_PDF);
+                return;
+            }
+            pdfDocumentList.add(path.toString());
+        } catch (SecurityException e) {
+            throw e;
+        } catch (PDFGenerationException | RuntimeException e) {
+            if (logger.isDebugEnabled()) {
+                logger.debug("Attachment rendering failed for type={} id={}", documentType,
+                        LogSafe.sanitize(String.valueOf(documentId)), e);
+            }
+            recordSkippedAttachment(attachmentWarnings, documentType, documentId, e.getClass().getName());
+        }
+    }
+
+    private void recordSkippedAttachment(List<String> attachmentWarnings, DocumentType documentType, Object documentId, String reason) {
+        String safeAttachmentId = documentId == null ? "unknown" : String.valueOf(documentId);
+        attachmentWarnings.add(getAttachmentDisplayType(documentType) + " attachment " + safeAttachmentId + " is unavailable and was not included.");
+        if (logger.isWarnEnabled()) {
+            String attachmentType = documentType == null ? "unknown" : documentType.getType();
+            logger.warn("Skipped consultation attachment type={} id={} while rendering PDF package: {}",
+                    attachmentType, LogSafe.sanitize(safeAttachmentId), LogSafe.sanitize(reason));
+        }
+    }
+
+    private String getAttachmentDisplayType(DocumentType documentType) {
+        if (documentType == null) {
+            return "Attachment";
+        }
+        switch (documentType) {
+            case DOC:
+                return "Document";
+            case EFORM:
+                return "eForm";
+            case LAB:
+                return "Lab";
+            case HRM:
+                return "HRM";
+            case FORM:
+                return "Form";
+            default:
+                return "Attachment";
+        }
+    }
+
+    @FunctionalInterface
+    private interface AttachmentRenderer {
+        Path render() throws PDFGenerationException;
     }
 
     private String getDisplayLabName(LabResultData labResultData) {

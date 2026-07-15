@@ -35,12 +35,14 @@ import io.github.carlos_emr.carlos.utility.LoggedInInfo;
 import io.github.carlos_emr.carlos.utility.MiscUtils;
 import io.github.carlos_emr.carlos.utility.PathValidationUtils;
 import io.github.carlos_emr.carlos.utility.SpringUtils;
+import io.github.carlos_emr.carlos.util.StringUtils;
 import io.github.carlos_emr.CarlosProperties;
 import io.github.carlos_emr.carlos.clinic.ClinicData;
 import io.github.carlos_emr.carlos.prescript.data.RxProviderData;
 import io.github.carlos_emr.carlos.prescript.data.RxProviderData.Provider;
 
 import jakarta.servlet.http.HttpServletRequest;
+
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
@@ -321,7 +323,7 @@ public class ConsultationPDFCreator extends PdfPageEventHelper {
         PdfPTable datelineborder = new PdfPTable(1);
         datelineborder.setWidthPercentage(100f);
         PdfPCell datecell = new PdfPCell();
-        datecell.setPhrase(new Phrase(String.format("%s %s", getResource("msgDate"), reqFrm.pwb.equals("1") ? getResource("pwb") : reqFrm.referalDate)));
+        datecell.setPhrase(new Phrase(String.format("%s %s", getResource("msgDate"), "1".equals(reqFrm.pwb) ? getResource("pwb") : reqFrm.referalDate)));
         datecell.setBorder(0);
         datecell.setColspan(1);
         datecell.setPaddingTop(5f);
@@ -499,7 +501,7 @@ public class ConsultationPDFCreator extends PdfPageEventHelper {
             Integer programNo = Integer.parseInt(reqFrm.letterheadName.substring(5));
             letterheadName = programDao.getProgramName(programNo);
 
-        } else if (!"-1".equals(reqFrm.letterheadName) && !reqFrm.letterheadName.equals(clinic.getClinicName())) {
+        } else if (!"-1".equals(reqFrm.letterheadName) && !StringUtils.noNull(reqFrm.letterheadName).equals(clinic.getClinicName())) {
 
             Provider letterheadNameProvider = null;
 
@@ -591,9 +593,9 @@ public class ConsultationPDFCreator extends PdfPageEventHelper {
         }
 
         infoTable.addCell(setInfoCell(cell, getResource("msgUrgency")));
-        infoTable.addCell(setDataCell(cell, (reqFrm.urgency.equals("1") ? getResource("msgUrgent") :
-                (reqFrm.urgency.equals("2") ? getResource("msgNUrgent") :
-                        (reqFrm.urgency.equals("3")) ? getResource("msgReturn")
+        infoTable.addCell(setDataCell(cell, ("1".equals(reqFrm.urgency) ? getResource("msgUrgent") :
+                ("2".equals(reqFrm.urgency) ? getResource("msgNUrgent") :
+                        ("3".equals(reqFrm.urgency)) ? getResource("msgReturn")
                                 : "  "))));
 
         infoTable.addCell(setInfoCell(cell, getResource("msgService")));
@@ -684,14 +686,12 @@ public class ConsultationPDFCreator extends PdfPageEventHelper {
                 reqFrm.patientHealthNum,
                 reqFrm.patientHealthCardVersionCode)));
 
-        if (!reqFrm.pwb.equals("1")) {
+        if (!"1".equals(reqFrm.pwb)) {
             infoTable.addCell(setInfoCell(cell, getResource("msgappDate")));
-            infoTable.addCell(setDataCell(cell, reqFrm.pwb.equals("1") ? getResource("pwb") : reqFrm.appointmentDate));
+            infoTable.addCell(setDataCell(cell, reqFrm.appointmentDate));
             infoTable.addCell(setInfoCell(cell, getResource("msgTime")));
-            infoTable.addCell(setDataCell(cell, String.format("%s%s%s %s", reqFrm.appointmentHour,
-                    !reqFrm.appointmentMinute.equals("") ? ":" : "",
-                    reqFrm.appointmentMinute,
-                    reqFrm.appointmentPm)));
+            infoTable.addCell(setDataCell(cell, formatAppointmentTime(reqFrm.appointmentHour,
+                    reqFrm.appointmentMinute, reqFrm.appointmentPm)));
         }
 
         infoTable.addCell(setInfoCell(cell, getResource("msgChart")));
@@ -773,6 +773,17 @@ public class ConsultationPDFCreator extends PdfPageEventHelper {
         }
     }
 
+    static String formatAppointmentTime(String appointmentHour, String appointmentMinute, String appointmentPm) {
+        String safeHour = StringUtils.noNull(appointmentHour);
+        String safeMinute = StringUtils.noNull(appointmentMinute);
+        String safePm = StringUtils.noNull(appointmentPm);
+        if (safeHour.isEmpty()) {
+            return "";
+        }
+        String separator = safeMinute.isEmpty() ? "" : ":";
+        return String.format("%s%s%s %s", safeHour, separator, safeMinute, safePm).trim();
+    }
+
     static Image createScaledSignatureImage(byte[] signatureImage) throws BadElementException, IOException {
         Image image = Image.getInstance(signatureImage);
         image.scalePercent(Math.min(SIGNATURE_IMAGE_SCALE_PERCENT, Math.min(
@@ -802,7 +813,7 @@ public class ConsultationPDFCreator extends PdfPageEventHelper {
         PdfPCell imageCell = new PdfPCell(image);
         imageCell.setBorder(0);
         imageCell.setPadding(0);
-        imageCell.setHorizontalAlignment(PdfPCell.ALIGN_RIGHT);
+        //imageCell.setHorizontalAlignment(PdfPCell.ALIGN_RIGHT);
         signatureBlock.addCell(imageCell);
 
         PdfPTable table = new PdfPTable(SIGNATURE_ROW_WIDTHS);
@@ -874,12 +885,19 @@ public class ConsultationPDFCreator extends PdfPageEventHelper {
         }
     }
 
+    /**
+     * Determines whether the consultation PDF should render a signature image.
+     *
+     * <p>The explicit suppression flag wins over both freshly supplied signature bytes and stored
+     * signature identifiers. Otherwise, either non-empty override bytes or a non-blank stored id is
+     * enough to request signature rendering.
+     */
     static boolean shouldRenderSignature(boolean suppressSignature, byte[] signatureImageOverride, String signatureImageId) {
         if (suppressSignature) {
             return false;
         }
         return (signatureImageOverride != null && signatureImageOverride.length > 0)
-                || (signatureImageId != null && !signatureImageId.isEmpty());
+                || org.apache.commons.lang3.StringUtils.isNotBlank(signatureImageId);
     }
 
     /**
@@ -894,14 +912,21 @@ public class ConsultationPDFCreator extends PdfPageEventHelper {
      */
     private PdfPTable createReferringPracAndMRPDetailTable(LoggedInInfo loggedInInfo) {
         ProviderDao proDAO = (ProviderDao) SpringUtils.getBean(ProviderDao.class);
-        io.github.carlos_emr.carlos.commn.model.Provider pro = proDAO.getProvider(reqFrm.providerNo);
         DemographicManager demographicManager = SpringUtils.getBean(DemographicManager.class);
         Demographic demo = demographicManager.getDemographic(loggedInInfo, Integer.parseInt(reqFrm.demoNo));
-        String ohipNo = pro.getOhipNo();
+        String ohipNo = "";
+        if (org.apache.commons.lang3.StringUtils.isNotBlank(reqFrm.providerNo)) {
+            io.github.carlos_emr.carlos.commn.model.Provider pro = proDAO.getProvider(reqFrm.providerNo);
+            if (pro != null) {
+                ohipNo = pro.getOhipNo();
+            }
+        }
         String famDocOhipNo = "";
-        if (demo.getProviderNo() != null && !demo.getProviderNo().equals("")) {
-            pro = proDAO.getProvider(demo.getProviderNo());
-            famDocOhipNo = pro.getOhipNo();
+        if (demo != null && org.apache.commons.lang3.StringUtils.isNotBlank(demo.getProviderNo())) {
+            io.github.carlos_emr.carlos.commn.model.Provider pro = proDAO.getProvider(demo.getProviderNo());
+            if (pro != null) {
+                famDocOhipNo = pro.getOhipNo();
+            }
         }
 
         PdfPTable table = new PdfPTable(new float[]{1.0f, 1.0f});

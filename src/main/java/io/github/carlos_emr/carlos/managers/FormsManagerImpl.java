@@ -34,6 +34,7 @@ package io.github.carlos_emr.carlos.managers;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -56,6 +57,7 @@ import org.springframework.stereotype.Service;
 
 import io.github.carlos_emr.carlos.documentManager.ConvertToEdoc;
 import io.github.carlos_emr.carlos.documentManager.EDoc;
+import io.github.carlos_emr.carlos.form.gate.FormShortcutRouteResolver;
 import io.github.carlos_emr.carlos.form.util.FormTransportContainer;
 import io.github.carlos_emr.carlos.log.LogAction;
 import io.github.carlos_emr.carlos.encounter.data.EctFormData;
@@ -70,6 +72,9 @@ import jakarta.servlet.http.HttpServletResponse;
  */
 @Service
 public class FormsManagerImpl implements FormsManager {
+    private static final String FORM_SECURITY_OBJECT = "_form";
+    private static final String MISSING_REQUIRED_FORM_SECURITY_OBJECT = "missing required sec object (_form)";
+
     private final Logger logger = MiscUtils.getLogger();
 
     @Autowired
@@ -164,9 +169,7 @@ public class FormsManagerImpl implements FormsManager {
     @Override
     public List<PatientForm> getEncounterFormsbyDemographicNumber(LoggedInInfo loggedInInfo, Integer demographicId,
                                                                   boolean getAllVersions, boolean getOnlyPDFReadyForms) {
-        if (!securityInfoManager.hasPrivilege(loggedInInfo, "_form", SecurityInfoManager.READ, null)) {
-            throw new RuntimeException("missing required sec object (_form)");
-        }
+        requireFormReadPrivilege(loggedInInfo, securityTarget(demographicId));
 
         return processEncounterForms(loggedInInfo, demographicId, getAllVersions, getOnlyPDFReadyForms);
     }
@@ -260,9 +263,7 @@ public class FormsManagerImpl implements FormsManager {
 
     @Override
     public Path renderForm(LoggedInInfo loggedInInfo, FormTransportContainer formTransportContainer) {
-        if (!securityInfoManager.hasPrivilege(loggedInInfo, "_form", SecurityInfoManager.READ, null)) {
-            throw new RuntimeException("missing required sec object (_form)");
-        }
+        requireFormReadPrivilege(loggedInInfo, securityTarget(formTransportContainer));
 
         LogAction.addLogSynchronous(loggedInInfo, "FormsManager.saveFormAsTempPdf", "");
 
@@ -278,13 +279,8 @@ public class FormsManagerImpl implements FormsManager {
      */
     @Override
     public Path renderForm(HttpServletRequest request, HttpServletResponse response, EctFormData.PatientForm form) throws PDFGenerationException {
-        LoggedInInfo loggedInInfo = LoggedInInfo.getLoggedInInfoFromSession(request);
-        if (loggedInInfo != null && loggedInInfo.getLoggedInProvider() == null) {
-            loggedInInfo = LoggedInInfo.getLoggedInInfoFromRequest(request);
-        }
-        if (!securityInfoManager.hasPrivilege(loggedInInfo, "_form", SecurityInfoManager.READ, null)) {
-            throw new RuntimeException("missing required sec object (_form)");
-        }
+        LoggedInInfo loggedInInfo = loggedInInfo(request);
+        requireFormReadPrivilege(loggedInInfo, securityTarget(form, request));
 
         FormTransportContainer formTransportContainer = getFormTransportContainer(request, response, form);
         Path path = null;
@@ -298,14 +294,16 @@ public class FormsManagerImpl implements FormsManager {
 
     private FormTransportContainer getFormTransportContainer(HttpServletRequest request, HttpServletResponse response,
                                                              EctFormData.PatientForm form) throws PDFGenerationException {
-        LoggedInInfo loggedInInfo = LoggedInInfo.getLoggedInInfoFromSession(request);
-        String formId = request.getParameter("formId") != null ? request.getParameter("formId") : form.getFormId();
-        String formName = request.getParameter("formName") != null ? request.getParameter("formName")
-                : form.getFormName();
-        String demographicNo = request.getParameter("demographicNo") != null ? request.getParameter("demographicNo")
-                : form.getDemoNo();
-        String formPath = "/form/forwardshortcutname?method=fetch&formname=" + formName + "&demographic_no="
-                + demographicNo + "&formId=" + formId;
+        LoggedInInfo loggedInInfo = loggedInInfo(request);
+        String formId = form == null ? request.getParameter("formId") : form.getFormId();
+        String formName = form == null ? request.getParameter("formName") : form.getFormName();
+        String demographicNo = form == null ? request.getParameter("demographicNo") : form.getDemoNo();
+        String formPath;
+        try {
+            formPath = FormShortcutRouteResolver.resolve(demographicNo, formName, formId, null, null);
+        } catch (SQLException | IllegalArgumentException e) {
+            throw new PDFGenerationException("An error occurred while resolving the form render path.", e);
+        }
         FormTransportContainer formTransportContainer = null;
         try {
             formTransportContainer = new FormTransportContainer(response, request, formPath);
@@ -321,14 +319,20 @@ public class FormsManagerImpl implements FormsManager {
         return formTransportContainer;
     }
 
+    private LoggedInInfo loggedInInfo(HttpServletRequest request) {
+        LoggedInInfo loggedInInfo = LoggedInInfo.getLoggedInInfoFromSession(request);
+        if (loggedInInfo == null || loggedInInfo.getLoggedInProvider() == null) {
+            loggedInInfo = LoggedInInfo.getLoggedInInfoFromRequest(request);
+        }
+        return loggedInInfo;
+    }
+
     /**
      * Please refrain from using this method unless your form ID is sourced from PDF-ready forms, as the form ID alone is not guaranteed to be unique.
      * Fetch a specific form by providing both the form ID and name, as they collectively ensure accurate identification.
      */
     public PatientForm getFormById(LoggedInInfo loggedInInfo, Integer formId, Integer demographicNo) {
-        if (!securityInfoManager.hasPrivilege(loggedInInfo, "_form", SecurityInfoManager.READ, null)) {
-            throw new RuntimeException("missing required sec object (_form)");
-        }
+        requireFormReadPrivilege(loggedInInfo, securityTarget(demographicNo));
 
         PatientForm patientForm = null;
         List<EncounterForm> encounterFormList = getAllEncounterForms();
@@ -347,6 +351,32 @@ public class FormsManagerImpl implements FormsManager {
         }
 
         return patientForm;
+    }
+
+    private void requireFormReadPrivilege(LoggedInInfo loggedInInfo, String demographicNo) {
+        if (!securityInfoManager.hasPrivilege(loggedInInfo, FORM_SECURITY_OBJECT, SecurityInfoManager.READ,
+                demographicNo)) {
+            throw new SecurityException(MISSING_REQUIRED_FORM_SECURITY_OBJECT);
+        }
+    }
+
+    private String securityTarget(Integer demographicNo) {
+        return demographicNo == null ? null : String.valueOf(demographicNo);
+    }
+
+    private String securityTarget(String demographicNo) {
+        return demographicNo == null || demographicNo.trim().isEmpty() ? null : demographicNo;
+    }
+
+    private String securityTarget(FormTransportContainer formTransportContainer) {
+        return formTransportContainer == null ? null : securityTarget(formTransportContainer.getDemographicNo());
+    }
+
+    private String securityTarget(EctFormData.PatientForm form, HttpServletRequest request) {
+        if (form != null) {
+            return securityTarget(form.demographicId);
+        }
+        return request == null ? null : securityTarget(request.getParameter("demographicNo"));
     }
 
 }
