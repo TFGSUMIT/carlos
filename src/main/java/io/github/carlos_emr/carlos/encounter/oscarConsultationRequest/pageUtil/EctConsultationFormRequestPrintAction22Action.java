@@ -490,6 +490,7 @@ public class EctConsultationFormRequestPrintAction22Action extends ActionSupport
             } catch (SecurityException e) {
                 throw e;
             } catch (IOException | RuntimeException e) {
+                rethrowSecurityObjectFailure(e);
                 logSkippedAttachment(ATTACHMENT_TYPE_EFORM, eFormItem.getId(), e);
             }
         }
@@ -507,7 +508,10 @@ public class EctConsultationFormRequestPrintAction22Action extends ActionSupport
                 addRenderedFaxAttachment(alist, streams, attachedForm, ATTACHMENT_TYPE_FORM, attachmentId);
             } catch (SecurityException e) {
                 throw e;
-            } catch (IOException | SQLException | ServletException | RuntimeException e) {
+            } catch (IOException | SQLException | ServletException e) {
+                logSkippedAttachment(ATTACHMENT_TYPE_FORM, attachmentId, e);
+            } catch (RuntimeException e) {
+                rethrowSecurityObjectFailure(e);
                 logSkippedAttachment(ATTACHMENT_TYPE_FORM, attachmentId, e);
             }
         }
@@ -515,6 +519,19 @@ public class EctConsultationFormRequestPrintAction22Action extends ActionSupport
 
     private Object formAttachmentId(EctFormData.PatientForm formItem) {
         return formItem.formId;
+    }
+
+    private void rethrowSecurityObjectFailure(Exception e) {
+        if (isSecurityObjectFailure(e)) {
+            throw (RuntimeException) e;
+        }
+    }
+
+    private boolean isSecurityObjectFailure(Exception e) {
+        String message = e == null ? null : e.getMessage();
+        return e instanceof RuntimeException
+                && message != null
+                && message.startsWith("missing required sec object");
     }
 
     private FormTransportContainer createFormTransportContainer(LoggedInInfo loggedInInfo, EctFormData.PatientForm formItem, String demoNo)

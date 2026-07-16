@@ -15,6 +15,8 @@
 -- the row count, then opt in to the APPLY section in the same maintenance
 -- window if the count matches expectations:
 --
+--   SOURCE database/mysql/updates/update-2026-07-08-clean-stale-consult-attachments.sql;
+--   -- Review stale_active_consult_attachments_to_soft_delete.
 --   SET @APPLY_STALE_CONSULT_ATTACHMENT_CLEANUP := 1;
 --   SOURCE database/mysql/updates/update-2026-07-08-clean-stale-consult-attachments.sql;
 --

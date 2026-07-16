@@ -25,6 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
@@ -287,6 +288,34 @@ class EctConsultationFormRequestPrintAction22ActionUnitTest extends CarlosUnitTe
         assertThat(forwardedPath).hasValue("/form/forwardshortcutname?method=fetch"
                 + "&formname=Annual+Review+%26+Care%2B&demographic_no=456&formId=123");
         assertThat(formTransportContainer.getProviderNo()).isEqualTo("999998");
+    }
+
+    @Test
+    @DisplayName("should preserve form attachment authorization failures")
+    void shouldPreserveAuthorizationFailure_whenFormAttachmentRenderingDenied() {
+        AtomicReference<String> forwardedPath = new AtomicReference<>();
+        MockHttpServletRequest forwardingRequest = requestRecordingForwardPath(forwardedPath);
+        LoggedInInfo loggedInInfo = mock(LoggedInInfo.class);
+        when(loggedInInfo.getLoggedInProviderNo()).thenReturn("999998");
+        servletActionContextMock.when(ServletActionContext::getServletContext).thenReturn(new MockServletContext());
+        action.request = forwardingRequest;
+        action.response = response;
+        EctFormData.PatientForm formItem = new EctFormData.PatientForm("form_table",
+                "Annual Review & Care+", 123, 456);
+        ArrayList<Object> attachments = new ArrayList<>();
+        ArrayList<InputStream> streams = new ArrayList<>();
+        when(faxManager.renderFaxDocument(eq(loggedInInfo), eq(FaxManager.TransactionType.FORM), any(FormTransportContainer.class)))
+                .thenThrow(new RuntimeException("missing required sec object (_form)"));
+
+        assertThatThrownBy(() -> ReflectionTestUtils.invokeMethod(action, "appendFormAttachments",
+                loggedInInfo, attachments, streams, List.of(formItem), "456"))
+                .isInstanceOf(RuntimeException.class)
+                .hasMessageContaining("missing required sec object (_form)");
+
+        assertThat(attachments).isEmpty();
+        assertThat(streams).isEmpty();
+        assertThat(forwardedPath).hasValue("/form/forwardshortcutname?method=fetch"
+                + "&formname=Annual+Review+%26+Care%2B&demographic_no=456&formId=123");
     }
 
     @Test
