@@ -171,7 +171,6 @@ public class EctConsultationFormRequestPrintAction22Action extends ActionSupport
         ArrayList<LabResultData> labs = consultLabs.populateLabResultsData(loggedInInfo, demoNo, reqId, CommonLabResultData.ATTACHED);
         String error = "";
         Exception exception = null;
-        boolean responseWritten = false;
         try {
 
             bos = new ByteOutputStream();
@@ -224,7 +223,6 @@ public class EctConsultationFormRequestPrintAction22Action extends ActionSupport
                                     + UtilDateUtilities.getToday("yyyy-mm-dd.hh.mm.ss")
                                     + ".pdf\"");
                     response.getOutputStream().write(bos.getBytes(), 0, bos.getCount());
-                    responseWritten = true;
                 }
             }
 
@@ -254,7 +252,7 @@ public class EctConsultationFormRequestPrintAction22Action extends ActionSupport
             request.setAttribute("printError", Boolean.valueOf(true));
             return "error";
         }
-        return responseWritten ? NONE : null;
+        return NONE;
 
     }
 
