@@ -240,12 +240,17 @@ public class EctConsultationFormRequestPrintAction22Action extends ActionSupport
                 try {
                     is.close();
                 } catch (IOException e) {
-                    error = "IOException";
+                    if (error.equals("")) {
+                        error = "IOException";
+                        exception = e;
+                    } else {
+                        logger.warn("Failed to close stream during consultation print cleanup", e);
+                    }
                 }
             }
         }
         if (!error.equals("")) {
-            logger.error(error + " occured insided ConsultationPrintAction", exception);
+            logger.error(error + " occurred inside ConsultationPrintAction", exception);
             request.setAttribute("printError", Boolean.valueOf(true));
             return "error";
         }
