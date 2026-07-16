@@ -137,12 +137,12 @@ public class EctConsultationFormRequestPrintAction22Action extends ActionSupport
     @SuppressFBWarnings(value = "PATH_TRAVERSAL_IN", justification = "path validated for directory containment via PathValidationUtils before use")
     @Override
     public String execute() {
-        skippedAttachmentCount = 0;
         LoggedInInfo loggedInInfo = LoggedInInfo.getLoggedInInfoFromSession(request);
 
         if (!securityInfoManager.hasPrivilege(loggedInInfo, "_con", "r", null)) {
             throw new SecurityException("missing required sec object (_con)");
         }
+        skippedAttachmentCount = 0;
 
         String reqId = (String) request.getAttribute("reqId");
         if (request.getParameter("reqId") != null) reqId = request.getParameter("reqId");
