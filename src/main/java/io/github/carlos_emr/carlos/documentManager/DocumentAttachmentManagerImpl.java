@@ -564,11 +564,8 @@ public class DocumentAttachmentManagerImpl implements DocumentAttachmentManager 
         if (primaryPdfPath == null || !Files.isReadable(primaryPdfPath)) {
             throw new PDFGenerationException("The primary " + primaryLabel + " PDF is unavailable.");
         }
-        try (ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
-            ArrayList<Object> primaryOnly = new ArrayList<>();
-            primaryOnly.add(primaryPdfPath.toString());
-            int skippedFiles = ConcatPDF.concat(primaryOnly, outputStream);
-            if (skippedFiles > 0 || outputStream.size() == 0) {
+        try (PDDocument primaryPdf = Loader.loadPDF(primaryPdfPath.toFile())) {
+            if (primaryPdf.getNumberOfPages() == 0) {
                 throw new PDFGenerationException("The primary " + primaryLabel + " PDF could not be included.");
             }
         } catch (IOException e) {
