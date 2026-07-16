@@ -245,7 +245,7 @@ public class EformDataManagerImpl implements EformDataManager {
         ArrayList<HashMap<String, ? extends Object>> allHRMDocuments = HRMUtil.listHRMDocuments(loggedInInfo, "report_date", false, demographicId, false);
         ArrayList<HashMap<String, ? extends Object>> filteredHRMDocuments = new ArrayList<>(attachedHRMDocumentIds.size());
         for (String hrmId : attachedHRMDocumentIds) {
-            Integer attachedHrmId = hrmAttachmentId(hrmId);
+            Integer attachedHrmId = parseHrmAttachmentId(hrmId);
             if (attachedHrmId == null) {
                 continue;
             }
@@ -261,10 +261,10 @@ public class EformDataManagerImpl implements EformDataManager {
     }
 
     private Integer hrmAttachmentId(HashMap<String, ? extends Object> hrmDocument) {
-        return hrmDocument == null ? null : hrmAttachmentId(hrmDocument.get("id"));
+        return hrmDocument == null ? null : parseHrmAttachmentId(hrmDocument.get("id"));
     }
 
-    private Integer hrmAttachmentId(Object hrmDocumentId) {
+    private Integer parseHrmAttachmentId(Object hrmDocumentId) {
         if (hrmDocumentId instanceof Number) {
             return ((Number) hrmDocumentId).intValue();
         }
