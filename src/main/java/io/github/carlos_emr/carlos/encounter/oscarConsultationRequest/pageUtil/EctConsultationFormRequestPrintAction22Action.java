@@ -467,8 +467,10 @@ public class EctConsultationFormRequestPrintAction22Action extends ActionSupport
                 logSkippedAttachment(ATTACHMENT_TYPE_EFORM, null, MISSING_ATTACHMENT_METADATA);
                 continue;
             }
+            Integer eFormDemographicId = eFormItem.getDemographicId();
+            int eFormDemographicNo = eFormDemographicId == null ? renderDemographicNo : eFormDemographicId;
             try {
-                Path attachedForm = faxManager.renderFaxDocument(loggedInInfo, FaxManager.TransactionType.EFORM, eFormItem.getId(), renderDemographicNo);
+                Path attachedForm = faxManager.renderFaxDocument(loggedInInfo, FaxManager.TransactionType.EFORM, eFormItem.getId(), eFormDemographicNo);
                 addRenderedFaxAttachment(alist, streams, attachedForm, ATTACHMENT_TYPE_EFORM, eFormItem.getId());
             } catch (SecurityException e) {
                 throw e;

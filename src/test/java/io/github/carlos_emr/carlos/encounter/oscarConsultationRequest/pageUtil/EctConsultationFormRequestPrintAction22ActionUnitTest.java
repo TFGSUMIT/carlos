@@ -315,6 +315,35 @@ class EctConsultationFormRequestPrintAction22ActionUnitTest extends CarlosUnitTe
     }
 
     @Test
+    @DisplayName("should render eForms with their owner demographic")
+    void shouldUseEFormDemographic_whenEFormHasDemographic() throws Exception {
+        LoggedInInfo loggedInInfo = mock(LoggedInInfo.class);
+        Path eFormPath = Files.write(tempDir.resolve("patient-owned-eform.pdf"),
+                "%PDF-1.4".getBytes(StandardCharsets.US_ASCII));
+        EFormData eFormData = new EFormData();
+        eFormData.setId(915);
+        eFormData.setDemographicId(789);
+        ArrayList<Object> attachments = new ArrayList<>();
+        ArrayList<InputStream> streams = new ArrayList<>();
+        when(faxManager.renderFaxDocument(loggedInInfo, FaxManager.TransactionType.EFORM, 915, 789))
+                .thenReturn(eFormPath);
+
+        try {
+            ReflectionTestUtils.invokeMethod(action, "appendEFormAttachments",
+                    loggedInInfo, attachments, streams, List.of(eFormData), "456");
+
+            assertThat(attachments).hasSize(1);
+            assertThat(streams).hasSize(1);
+            org.mockito.Mockito.verify(faxManager)
+                    .renderFaxDocument(loggedInInfo, FaxManager.TransactionType.EFORM, 915, 789);
+        } finally {
+            for (InputStream stream : streams) {
+                stream.close();
+            }
+        }
+    }
+
+    @Test
     @DisplayName("should skip eForms when the consultation demographic is invalid")
     void shouldSkipEForms_whenConsultationDemographicInvalid() {
         LoggedInInfo loggedInInfo = mock(LoggedInInfo.class);
