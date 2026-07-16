@@ -348,8 +348,8 @@ class EctConsultationFormRequestPrintAction22ActionUnitTest extends CarlosUnitTe
     }
 
     @Test
-    @DisplayName("should reject direct print when resolved demographic is unauthorized")
-    void shouldRejectDirectPrint_whenResolvedDemographicUnauthorized() {
+    @DisplayName("should return print error when resolved demographic is unauthorized")
+    void shouldReturnPrintError_whenResolvedDemographicUnauthorized() {
         LoggedInInfo loggedInInfo = mock(LoggedInInfo.class);
         LoggedInInfo.setLoggedInInfoIntoSession(request.getSession(), loggedInInfo);
         request.addParameter("reqId", "9");
@@ -360,9 +360,11 @@ class EctConsultationFormRequestPrintAction22ActionUnitTest extends CarlosUnitTe
         when(securityInfoManager.hasPrivilege(loggedInInfo, "_con", "r", "456")).thenReturn(false);
         when(consultationRequestDao.find(9)).thenReturn(consultationRequest);
 
-        assertThatThrownBy(() -> action.execute())
-                .isInstanceOf(SecurityException.class)
-                .hasMessageContaining("missing required sec object");
+        String result = action.execute();
+
+        assertThat(result).isEqualTo("error");
+        assertThat(request.getAttribute("printError")).isEqualTo(Boolean.TRUE);
+        assertThat(response.getContentAsByteArray()).isEmpty();
     }
 
     @Test

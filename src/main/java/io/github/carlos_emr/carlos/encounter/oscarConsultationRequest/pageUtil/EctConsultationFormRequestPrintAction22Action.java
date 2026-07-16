@@ -153,7 +153,8 @@ public class EctConsultationFormRequestPrintAction22Action extends ActionSupport
             return "error";
         }
         if (!securityInfoManager.hasPrivilege(loggedInInfo, "_con", SecurityInfoManager.READ, demoNo)) {
-            throw new SecurityException("missing required sec object (_con)");
+            request.setAttribute("printError", Boolean.valueOf(true));
+            return "error";
         }
         ArrayList<EDoc> docs = EDocUtil.listDocs(loggedInInfo, demoNo, reqId, EDocUtil.ATTACHED);
         String path = CarlosProperties.getInstance().getProperty("DOCUMENT_DIR");

@@ -181,13 +181,13 @@ public class EformDataManagerImpl implements EformDataManager {
      */
     public Path createEformPDF(LoggedInInfo loggedInInfo, int fdid) throws PDFGenerationException {
         EFormData eformData = eFormDataDao.find(fdid);
-        String demographicId = eformData == null || eformData.getDemographicId() == null ? null : String.valueOf(eformData.getDemographicId());
-        if (!securityInfoManager.hasPrivilege(loggedInInfo, "_eform", SecurityInfoManager.READ, demographicId)) {
+        if (eformData == null) {
             throw new SecurityException("missing required sec object (_eform)");
         }
 
-        if (eformData == null) {
-            throw new PDFGenerationException("EForm PDF generation failed because the eForm was not found.");
+        String demographicId = eformData.getDemographicId() == null ? null : String.valueOf(eformData.getDemographicId());
+        if (!securityInfoManager.hasPrivilege(loggedInInfo, "_eform", SecurityInfoManager.READ, demographicId)) {
+            throw new SecurityException("missing required sec object (_eform)");
         }
 
         Path path = null;

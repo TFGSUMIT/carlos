@@ -240,6 +240,25 @@ class DocumentAttachmentManagerImplUnitTest extends CarlosUnitTestBase {
     }
 
     @Test
+    @DisplayName("does not reveal missing eForm fdid while resolving attachment demographics")
+    void shouldThrowSecurityException_whenEFormFdidIsMissing() throws Exception {
+        request.setAttribute("fdid", "77");
+        request.setAttribute("demographicId", "999");
+        when(eformDataManager.findByFdid(loggedInInfo, 77)).thenReturn(null);
+
+        try (MockedStatic<LoggedInInfo> loggedInInfoMock = mockStatic(LoggedInInfo.class)) {
+            loggedInInfoMock.when(() -> LoggedInInfo.getLoggedInInfoFromSession(any(HttpServletRequest.class)))
+                    .thenReturn(loggedInInfo);
+
+            assertThatThrownBy(() -> manager.saveEFormAsEDoc(request, response))
+                    .isInstanceOf(SecurityException.class)
+                    .hasMessageContaining("missing required sec object (_eform)");
+
+            verify(eformDataManager, never()).createEformPDF(loggedInInfo, 77);
+        }
+    }
+
+    @Test
     @DisplayName("warns and skips malformed lab segment ids")
     void shouldWarnAndSkipLab_whenSegmentIdIsMalformed() throws Exception {
         LabResultData malformedLab = new LabResultData();

@@ -65,7 +65,7 @@ import jakarta.servlet.http.HttpServletResponseWrapper;
 import jakarta.persistence.PersistenceException;
 import java.io.IOException;
 import java.io.PrintWriter;
-import java.io.StringWriter;
+import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.text.ParseException;
@@ -1027,8 +1027,7 @@ public class EctConsultationFormRequest2Action extends ActionSupport {
     }
 
     private static final class RenderOnlyResponseWrapper extends HttpServletResponseWrapper {
-        private final StringWriter body = new StringWriter();
-        private final PrintWriter writer = new PrintWriter(body);
+        private final PrintWriter writer = new PrintWriter(Writer.nullWriter());
         private final ServletOutputStream outputStream = new ServletOutputStream() {
             @Override
             public boolean isReady() {
@@ -1095,7 +1094,7 @@ public class EctConsultationFormRequest2Action extends ActionSupport {
 
         @Override
         public void resetBuffer() {
-            body.getBuffer().setLength(0);
+            writer.flush();
         }
 
         @Override

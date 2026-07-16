@@ -110,26 +110,26 @@ class EformDataManagerImplCreatePdfUnitTest extends CarlosUnitTestBase {
     }
 
     @Test
-    @DisplayName("should throw SecurityException for missing eForm when broad read is denied")
-    void shouldThrowSecurityException_whenMissingEformAndBroadReadDenied() {
+    @DisplayName("should throw SecurityException for missing eForm without checking broad read")
+    void shouldThrowSecurityException_whenMissingEform() {
         assertThatThrownBy(() -> manager.createEformPDF(loggedInInfo, 404))
                 .isInstanceOf(SecurityException.class)
                 .hasMessageContaining("missing required sec object (_eform)");
 
-        verify(securityInfoManager).hasPrivilege(loggedInInfo, "_eform", SecurityInfoManager.READ, null);
+        verify(securityInfoManager, never()).hasPrivilege(loggedInInfo, "_eform", SecurityInfoManager.READ, null);
         convertToEdocMock.verifyNoInteractions();
     }
 
     @Test
-    @DisplayName("should throw PDFGenerationException for missing eForm when broad read is allowed")
-    void shouldThrowPdfGenerationException_whenMissingEformAndBroadReadAllowed() {
+    @DisplayName("should not reveal missing eForm when broad read would be allowed")
+    void shouldThrowSecurityException_whenMissingEformAndBroadReadAllowed() {
         when(securityInfoManager.hasPrivilege(loggedInInfo, "_eform", SecurityInfoManager.READ, null)).thenReturn(true);
 
         assertThatThrownBy(() -> manager.createEformPDF(loggedInInfo, 404))
-                .isInstanceOf(PDFGenerationException.class)
-                .hasMessageContaining("not found");
+                .isInstanceOf(SecurityException.class)
+                .hasMessageContaining("missing required sec object (_eform)");
 
-        verify(securityInfoManager).hasPrivilege(loggedInInfo, "_eform", SecurityInfoManager.READ, null);
+        verify(securityInfoManager, never()).hasPrivilege(loggedInInfo, "_eform", SecurityInfoManager.READ, null);
         convertToEdocMock.verifyNoInteractions();
     }
 }
