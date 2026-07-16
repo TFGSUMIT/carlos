@@ -24,7 +24,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-@DisplayName("EformDataManagerImpl createEformPDF")
+@DisplayName("EformDataManagerImpl PDF generation and lookup")
 @Tag("unit")
 @Tag("fast")
 class EformDataManagerImplCreatePdfUnitTest extends CarlosUnitTestBase {
@@ -110,26 +110,26 @@ class EformDataManagerImplCreatePdfUnitTest extends CarlosUnitTestBase {
     }
 
     @Test
-    @DisplayName("should throw SecurityException for missing eForm without checking broad read")
+    @DisplayName("should throw SecurityException for missing eForm without broad read")
     void shouldThrowSecurityException_whenMissingEform() {
         assertThatThrownBy(() -> manager.createEformPDF(loggedInInfo, 404))
                 .isInstanceOf(SecurityException.class)
                 .hasMessageContaining("missing required sec object (_eform)");
 
-        verify(securityInfoManager, never()).hasPrivilege(loggedInInfo, "_eform", SecurityInfoManager.READ, null);
+        verify(securityInfoManager).hasPrivilege(loggedInInfo, "_eform", SecurityInfoManager.READ, null);
         convertToEdocMock.verifyNoInteractions();
     }
 
     @Test
-    @DisplayName("should not reveal missing eForm when broad read would be allowed")
-    void shouldThrowSecurityException_whenMissingEformAndBroadReadAllowed() {
+    @DisplayName("should throw PDFGenerationException for missing eForm when broad read is allowed")
+    void shouldThrowPdfGenerationException_whenMissingEformAndBroadReadAllowed() {
         when(securityInfoManager.hasPrivilege(loggedInInfo, "_eform", SecurityInfoManager.READ, null)).thenReturn(true);
 
         assertThatThrownBy(() -> manager.createEformPDF(loggedInInfo, 404))
-                .isInstanceOf(SecurityException.class)
-                .hasMessageContaining("missing required sec object (_eform)");
+                .isInstanceOf(PDFGenerationException.class)
+                .hasMessageContaining("EForm could not be loaded for PDF generation");
 
-        verify(securityInfoManager, never()).hasPrivilege(loggedInInfo, "_eform", SecurityInfoManager.READ, null);
+        verify(securityInfoManager).hasPrivilege(loggedInInfo, "_eform", SecurityInfoManager.READ, null);
         convertToEdocMock.verifyNoInteractions();
     }
 
