@@ -254,6 +254,7 @@ public class EctConsultationFormRequestPrintAction22Action extends ActionSupport
         }
         if (!Files.isReadable(attachmentPath)) {
             logSkippedAttachment(attachmentType, attachmentId, UNREADABLE_TEMPORARY_PDF);
+            deleteRenderedFaxAttachment(attachmentPath, attachmentType, attachmentId);
             return;
         }
 
@@ -478,7 +479,7 @@ public class EctConsultationFormRequestPrintAction22Action extends ActionSupport
             } catch (SecurityException e) {
                 throw e;
             } catch (IOException | SQLException | ServletException | RuntimeException e) {
-                logSkippedAttachment(ATTACHMENT_TYPE_FORM, formItem.getFormId(), e.getClass().getName());
+                logSkippedAttachment(ATTACHMENT_TYPE_FORM, formItem.getFormId(), e);
             }
         }
     }

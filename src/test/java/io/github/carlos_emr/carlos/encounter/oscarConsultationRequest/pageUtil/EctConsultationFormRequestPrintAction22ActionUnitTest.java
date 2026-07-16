@@ -23,6 +23,7 @@ package io.github.carlos_emr.carlos.encounter.oscarConsultationRequest.pageUtil;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
@@ -31,9 +32,11 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.io.File;
+import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -213,6 +216,27 @@ class EctConsultationFormRequestPrintAction22ActionUnitTest extends CarlosUnitTe
                     .contains("unreadable temporary PDF")
                     .doesNotContain("missing rendered PDF");
         }
+    }
+
+    @Test
+    @DisplayName("should delete unreadable rendered fax attachment when skipped")
+    void shouldDeleteUnreadableRenderedFaxAttachment_whenSkipped() throws Exception {
+        Path pdfPath = tempDir.resolve("unreadable-rendered-form.pdf");
+        try {
+            Files.createSymbolicLink(pdfPath, tempDir.resolve("missing-rendered-target.pdf"));
+        } catch (UnsupportedOperationException | SecurityException | IOException e) {
+            assumeTrue(false, "Symbolic links are unavailable: " + e.getMessage());
+        }
+        assumeTrue(Files.exists(pdfPath, LinkOption.NOFOLLOW_LINKS));
+        assumeTrue(!Files.isReadable(pdfPath), "Broken symlink is readable on this platform");
+        ArrayList<Object> attachments = new ArrayList<>();
+        ArrayList<InputStream> streams = new ArrayList<>();
+
+        addRenderedFaxAttachment(attachments, streams, pdfPath);
+
+        assertThat(attachments).isEmpty();
+        assertThat(streams).isEmpty();
+        assertThat(Files.exists(pdfPath, LinkOption.NOFOLLOW_LINKS)).isFalse();
     }
 
     @Test
