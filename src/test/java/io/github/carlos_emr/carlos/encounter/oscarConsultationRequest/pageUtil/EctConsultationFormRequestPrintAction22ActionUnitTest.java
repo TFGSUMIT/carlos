@@ -24,6 +24,7 @@ package io.github.carlos_emr.carlos.encounter.oscarConsultationRequest.pageUtil;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
@@ -34,6 +35,7 @@ import static org.mockito.Mockito.when;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -64,9 +66,11 @@ import io.github.carlos_emr.carlos.managers.FaxManager;
 import io.github.carlos_emr.carlos.managers.SecurityInfoManager;
 import io.github.carlos_emr.carlos.test.logging.LogCapture;
 import io.github.carlos_emr.carlos.test.unit.CarlosUnitTestBase;
+import io.github.carlos_emr.carlos.util.ConcatPDF;
 import io.github.carlos_emr.carlos.utility.LoggedInInfo;
 
 import org.apache.struts2.ServletActionContext;
+import org.apache.struts2.ActionSupport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -84,6 +88,11 @@ import org.springframework.test.util.ReflectionTestUtils;
 @DisplayName("EctConsultationFormRequestPrintAction22Action")
 @Tag("unit")
 class EctConsultationFormRequestPrintAction22ActionUnitTest extends CarlosUnitTestBase {
+    private static final byte[] PDF_BYTES = {
+            '%', 'P', 'D', 'F', '-', '1', '.', '4', 0x0A,
+            '%', 'C', 'A', 'R', 'L', 'O', 'S', ' ', 't', 'e', 's', 't', ' ',
+            'c', 'o', 'n', 's', 'u', 'l', 't', ' ', 'P', 'D', 'F', 0x0A
+    };
 
     @TempDir
     private Path tempDir;
@@ -323,6 +332,81 @@ class EctConsultationFormRequestPrintAction22ActionUnitTest extends CarlosUnitTe
     }
 
     @Test
+    @DisplayName("should skip stale form attachments with missing form id")
+    void shouldSkipStaleFormAttachment_whenFormIdMissing() {
+        LoggedInInfo loggedInInfo = mock(LoggedInInfo.class);
+        EctFormData.PatientForm form = new EctFormData.PatientForm("form_table", "Annual Review & Care+", null, 456);
+        ArrayList<Object> attachments = new ArrayList<>();
+        ArrayList<InputStream> streams = new ArrayList<>();
+
+        ReflectionTestUtils.invokeMethod(action, "appendFormAttachments",
+                loggedInInfo, attachments, streams, List.of(form), "456");
+
+        assertThat(attachments).isEmpty();
+        assertThat(streams).isEmpty();
+        verifyNoInteractions(faxManager);
+    }
+
+    @Test
+    @DisplayName("should reject direct print when resolved demographic is unauthorized")
+    void shouldRejectDirectPrint_whenResolvedDemographicUnauthorized() {
+        LoggedInInfo loggedInInfo = mock(LoggedInInfo.class);
+        LoggedInInfo.setLoggedInInfoIntoSession(request.getSession(), loggedInInfo);
+        request.addParameter("reqId", "9");
+        request.addParameter("demographicNo", "456");
+        ConsultationRequest consultationRequest = new ConsultationRequest();
+        consultationRequest.setDemographicId(456);
+        when(securityInfoManager.hasPrivilege(loggedInInfo, "_con", "r", null)).thenReturn(true);
+        when(securityInfoManager.hasPrivilege(loggedInInfo, "_con", "r", "456")).thenReturn(false);
+        when(consultationRequestDao.find(9)).thenReturn(consultationRequest);
+
+        assertThatThrownBy(() -> action.execute())
+                .isInstanceOf(SecurityException.class)
+                .hasMessageContaining("missing required sec object");
+    }
+
+    @Test
+    @DisplayName("should stream direct print PDF when attachments are complete")
+    void shouldStreamDirectPrintPdf_whenAttachmentsComplete() throws Exception {
+        LoggedInInfo loggedInInfo = mock(LoggedInInfo.class);
+        LoggedInInfo.setLoggedInInfoIntoSession(request.getSession(), loggedInInfo);
+        request.addParameter("reqId", "9");
+        request.addParameter("demographicNo", "456");
+        ConsultationRequest consultationRequest = new ConsultationRequest();
+        consultationRequest.setDemographicId(456);
+        when(securityInfoManager.hasPrivilege(loggedInInfo, "_con", "r", null)).thenReturn(true);
+        when(securityInfoManager.hasPrivilege(loggedInInfo, "_con", "r", "456")).thenReturn(true);
+        when(consultationRequestDao.find(9)).thenReturn(consultationRequest);
+        when(consultationManager.getAttachedEForms("9")).thenReturn(List.of());
+        when(consultationManager.getAttachedHRMDocuments(loggedInInfo, "456", "9"))
+                .thenReturn(new ArrayList<>());
+        when(consultationManager.getAttachedForms(loggedInInfo, 9, 456)).thenReturn(List.of());
+
+        try (MockedStatic<EDocUtil> eDocUtilMock = mockStatic(EDocUtil.class);
+                MockedConstruction<CommonLabResultData> ignoredLabs = mockConstruction(CommonLabResultData.class,
+                        (mock, context) -> when(mock.populateLabResultsData(loggedInInfo, "456", "9", CommonLabResultData.ATTACHED))
+                                .thenReturn(new ArrayList<>()));
+                MockedConstruction<ConsultationPDFCreator> ignoredPdf = mockConstruction(ConsultationPDFCreator.class);
+                MockedStatic<ConcatPDF> concatPdfMock = mockStatic(ConcatPDF.class)) {
+            eDocUtilMock.when(() -> EDocUtil.listDocs(loggedInInfo, "456", "9", EDocUtil.ATTACHED))
+                    .thenReturn(new ArrayList<>());
+            concatPdfMock.when(() -> ConcatPDF.concat(any(List.class), any(OutputStream.class)))
+                    .thenAnswer(invocation -> {
+                        ((OutputStream) invocation.getArgument(1)).write(PDF_BYTES);
+                        return 0;
+                    });
+
+            String result = action.execute();
+
+            assertThat(result).isEqualTo(ActionSupport.NONE);
+            assertThat(response.getContentType()).isEqualTo("application/pdf");
+            assertThat(response.getHeader("Content-Disposition"))
+                    .startsWith("inline; filename=\"combinedPDF-");
+            assertThat(response.getContentAsByteArray()).startsWith(PDF_BYTES);
+        }
+    }
+
+    @Test
     @DisplayName("should fail direct print when any attachment is skipped")
     void shouldFailDirectPrint_whenAttachmentSkipped() throws Exception {
         LoggedInInfo loggedInInfo = mock(LoggedInInfo.class);
@@ -334,6 +418,7 @@ class EctConsultationFormRequestPrintAction22ActionUnitTest extends CarlosUnitTe
         EFormData eFormData = new EFormData();
         eFormData.setId(915);
         when(securityInfoManager.hasPrivilege(loggedInInfo, "_con", "r", null)).thenReturn(true);
+        when(securityInfoManager.hasPrivilege(loggedInInfo, "_con", "r", "456")).thenReturn(true);
         when(consultationRequestDao.find(9)).thenReturn(consultationRequest);
         when(consultationManager.getAttachedEForms("9")).thenReturn(List.of(eFormData));
         when(faxManager.renderFaxDocument(loggedInInfo, FaxManager.TransactionType.EFORM, 915, 456))

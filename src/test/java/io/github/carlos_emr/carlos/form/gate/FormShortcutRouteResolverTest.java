@@ -86,7 +86,7 @@ class FormShortcutRouteResolverTest {
     }
 
     @Test
-    void shouldResolveAllowedLegacyDoActionRoutes() {
+    void shouldResolveAllowedLegacyDoActionRoute_whenActionIsAllowlisted() {
         String route = FormShortcutRouteResolver.resolve(
                 new String[] {"../formBPMH.do?demographic_no=", "9"},
                 "3",

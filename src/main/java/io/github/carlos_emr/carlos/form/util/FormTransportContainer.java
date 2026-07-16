@@ -322,7 +322,6 @@ public class FormTransportContainer {
         @Override
         public void flushBuffer() {
             writer.flush();
-            committed = true;
         }
 
         @Override

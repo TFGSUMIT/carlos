@@ -49,7 +49,9 @@ import io.github.carlos_emr.carlos.commn.dao.PatientLabRoutingDao;
 import io.github.carlos_emr.carlos.commn.dao.ProviderLabRoutingDao;
 import io.github.carlos_emr.carlos.commn.dao.QueueDocumentLinkDao;
 import io.github.carlos_emr.carlos.commn.model.ConsultationRequest;
+import io.github.carlos_emr.carlos.commn.model.EFormData;
 import io.github.carlos_emr.carlos.encounter.data.EctFormData;
+import io.github.carlos_emr.carlos.eform.EFormUtil;
 import io.github.carlos_emr.carlos.hospitalReportManager.HRMUtil;
 import io.github.carlos_emr.carlos.lab.ca.on.CommonLabResultData;
 import io.github.carlos_emr.carlos.lab.ca.on.LabResultData;
@@ -196,6 +198,44 @@ class DocumentAttachmentManagerImplUnitTest extends CarlosUnitTestBase {
             verify(consultationRequestDao).find(9);
             verify(consultationManager).getAttachedForms(loggedInInfo, 9, 1);
             assertThat(commonLabResultDataMock.constructed()).hasSize(1);
+        }
+    }
+
+    @Test
+    @DisplayName("uses the persisted eForm demographic when saving eForm attachments")
+    void shouldUsePersistedEFormDemographic_whenSavingEFormAttachmentsAsEDoc() throws Exception {
+        request.setAttribute("fdid", "77");
+        request.setAttribute("demographicId", "999");
+        EFormData eFormData = new EFormData();
+        eFormData.setId(77);
+        eFormData.setDemographicId(1);
+        when(eformDataManager.findByFdid(loggedInInfo, 77)).thenReturn(eFormData);
+        when(eformDataManager.createEformPDF(loggedInInfo, 77)).thenReturn(basePdf);
+        when(eformDataManager.getHRMDocumentsAttachedToEForm(loggedInInfo, "77", "1"))
+                .thenReturn(new ArrayList<HashMap<String, ? extends Object>>());
+        when(eformDataManager.getFormsAttachedToEForm(loggedInInfo, "77", "1")).thenReturn(List.of());
+        when(eformDataManager.saveEFormWithAttachmentsAsEDoc(loggedInInfo, "77", "1", outputPdf)).thenReturn(321);
+
+        try (MockedStatic<LoggedInInfo> loggedInInfoMock = mockStatic(LoggedInInfo.class);
+                MockedStatic<EFormUtil> eFormUtilMock = mockStatic(EFormUtil.class);
+                MockedStatic<EDocUtil> eDocUtilMock = mockStatic(EDocUtil.class);
+                MockedConstruction<CommonLabResultData> ignoredLabs = mockConstruction(CommonLabResultData.class,
+                        (mock, context) -> when(mock.populateLabResultsDataEForm(loggedInInfo, "1", "77", CommonLabResultData.ATTACHED))
+                                .thenReturn(new ArrayList<>()))) {
+            loggedInInfoMock.when(() -> LoggedInInfo.getLoggedInInfoFromSession(any(HttpServletRequest.class)))
+                    .thenReturn(loggedInInfo);
+            eFormUtilMock.when(() -> EFormUtil.listPatientEformsCurrentAttachedToEForm("77"))
+                    .thenReturn(List.of());
+            eDocUtilMock.when(() -> EDocUtil.listDocsAttachedToEForm(loggedInInfo, "1", "77", EDocUtil.ATTACHED))
+                    .thenReturn(new ArrayList<>());
+
+            Integer documentId = manager.saveEFormAsEDoc(request, response);
+
+            assertThat(documentId).isEqualTo(321);
+            assertThat(request.getAttribute("demographicId")).isEqualTo("1");
+            verify(eformDataManager).getHRMDocumentsAttachedToEForm(loggedInInfo, "77", "1");
+            verify(eformDataManager).getFormsAttachedToEForm(loggedInInfo, "77", "1");
+            verify(eformDataManager).saveEFormWithAttachmentsAsEDoc(loggedInInfo, "77", "1", outputPdf);
         }
     }
 

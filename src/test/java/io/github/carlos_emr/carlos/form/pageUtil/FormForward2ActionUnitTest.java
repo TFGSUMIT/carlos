@@ -67,7 +67,7 @@ class FormForward2ActionUnitTest extends CarlosUnitTestBase {
 
     @Test
     @DisplayName("should resolve allowed legacy do form routes")
-    void shouldResolveAllowedLegacyDoFormRoutes() throws Exception {
+    void shouldResolveAllowedLegacyDoFormRoute_whenActionIsAllowlisted() throws Exception {
         SecurityInfoManager securityInfoManager = mock(SecurityInfoManager.class);
         registerMock(SecurityInfoManager.class, securityInfoManager);
         registerMock(EncounterFormDao.class, mock(EncounterFormDao.class));

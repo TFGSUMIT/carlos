@@ -167,6 +167,23 @@ class FormTransportContainerUnitTest {
     }
 
     @Test
+    @DisplayName("rejects a nested terminal error after flushBuffer")
+    void shouldRejectNestedTerminalError_whenRaisedAfterFlushBuffer() throws Exception {
+        MockHttpServletResponse outerResponse = new MockHttpServletResponse();
+        MockHttpServletRequest request = requestForwardingTo(servletResponse -> {
+            servletResponse.getWriter().write("<html>partial form</html>");
+            servletResponse.flushBuffer();
+            ((HttpServletResponse) servletResponse).sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+        });
+
+        assertThatThrownBy(() -> new FormTransportContainer(outerResponse, request, "/form/flush-error"))
+                .isInstanceOf(ServletException.class)
+                .hasMessageContaining("HTTP status 500");
+        assertThat(outerResponse.isCommitted()).isFalse();
+        assertThat(outerResponse.getContentAsString()).isEmpty();
+    }
+
+    @Test
     @DisplayName("rejects nested no-content status without rendering a blank attachment")
     void shouldRejectNestedNoContent_withoutRenderingBlankAttachment() {
         MockHttpServletResponse outerResponse = new MockHttpServletResponse();

@@ -131,7 +131,7 @@ public class EctConsultationFormRequestPrintAction22Action extends ActionSupport
      * converts each to a PDF stream, concatenates them with the consultation form,
      * and writes the result directly to the HTTP response as an inline PDF attachment.</p>
      *
-     * @return String null on success (response written directly), "error" on failure
+     * @return String {@link ActionSupport#NONE} on success (response written directly), "error" on failure
      */
     // FindSecBugs PATH_TRAVERSAL_IN: path validated for directory containment via PathValidationUtils before use
     @SuppressFBWarnings(value = "PATH_TRAVERSAL_IN", justification = "path validated for directory containment via PathValidationUtils before use")
@@ -152,6 +152,9 @@ public class EctConsultationFormRequestPrintAction22Action extends ActionSupport
             request.setAttribute("printError", Boolean.valueOf(true));
             return "error";
         }
+        if (!securityInfoManager.hasPrivilege(loggedInInfo, "_con", SecurityInfoManager.READ, demoNo)) {
+            throw new SecurityException("missing required sec object (_con)");
+        }
         ArrayList<EDoc> docs = EDocUtil.listDocs(loggedInInfo, demoNo, reqId, EDocUtil.ATTACHED);
         String path = CarlosProperties.getInstance().getProperty("DOCUMENT_DIR");
         if (!path.endsWith(File.separator)) {
@@ -167,6 +170,7 @@ public class EctConsultationFormRequestPrintAction22Action extends ActionSupport
         ArrayList<LabResultData> labs = consultLabs.populateLabResultsData(loggedInInfo, demoNo, reqId, CommonLabResultData.ATTACHED);
         String error = "";
         Exception exception = null;
+        boolean responseWritten = false;
         try {
 
             bos = new ByteOutputStream();
@@ -219,6 +223,7 @@ public class EctConsultationFormRequestPrintAction22Action extends ActionSupport
                                     + UtilDateUtilities.getToday("yyyy-mm-dd.hh.mm.ss")
                                     + ".pdf\"");
                     response.getOutputStream().write(bos.getBytes(), 0, bos.getCount());
+                    responseWritten = true;
                 }
             }
 
@@ -243,7 +248,7 @@ public class EctConsultationFormRequestPrintAction22Action extends ActionSupport
             request.setAttribute("printError", Boolean.valueOf(true));
             return "error";
         }
-        return null;
+        return responseWritten ? NONE : null;
 
     }
 
@@ -321,11 +326,17 @@ public class EctConsultationFormRequestPrintAction22Action extends ActionSupport
 
     private void appendDocumentAttachment(ArrayList<Object> alist, ArrayList<InputStream> streams, EDoc doc, String documentDirectory) throws IOException, DocumentException {
         if (!doc.isPrintable()) {
+            logSkippedAttachment(ATTACHMENT_TYPE_DOC, documentId(doc), "document is not printable");
             return;
         }
 
-        File validatedFile = resolveReadableDocumentAttachmentFile(documentDirectory, doc);
+        File validatedFile = resolveDocumentAttachmentFile(documentDirectory, doc);
         if (validatedFile == null) {
+            logSkippedAttachment(ATTACHMENT_TYPE_DOC, documentId(doc), "missing attachment file");
+            return;
+        }
+        if (!Files.isReadable(validatedFile.toPath())) {
+            logSkippedAttachment(ATTACHMENT_TYPE_DOC, documentId(doc), UNREADABLE_ATTACHMENT_FILE);
             return;
         }
 
@@ -344,6 +355,7 @@ public class EctConsultationFormRequestPrintAction22Action extends ActionSupport
                 logger.error("EctConsultationFormRequestPrintAction: {} is marked as printable but no means have been established to print it.",
                         LogSafe.sanitize(doc.getType()));
             }
+            logSkippedAttachment(ATTACHMENT_TYPE_DOC, documentId(doc), "unsupported printable document type");
         }
     }
 
@@ -351,14 +363,9 @@ public class EctConsultationFormRequestPrintAction22Action extends ActionSupport
     // directory containment before readability check or use.
     @SuppressFBWarnings(value = "PATH_TRAVERSAL_IN",
             justification = "path is validated for directory containment before readability check or use")
-    private File resolveReadableDocumentAttachmentFile(String documentDirectory, EDoc doc) {
-        File validatedFile = PathValidationUtils.validateExistingPath(
+    private File resolveDocumentAttachmentFile(String documentDirectory, EDoc doc) {
+        return PathValidationUtils.validateExistingPath(
                 new File(documentDirectory, doc.getFileName()), new File(documentDirectory));
-        if (!Files.isReadable(validatedFile.toPath())) {
-            logSkippedAttachment(ATTACHMENT_TYPE_DOC, documentId(doc), UNREADABLE_ATTACHMENT_FILE);
-            return null;
-        }
-        return validatedFile;
     }
 
     private void appendLabAttachments(ArrayList<Object> alist, ArrayList<InputStream> streams, List<LabResultData> labs) {
@@ -473,15 +480,20 @@ public class EctConsultationFormRequestPrintAction22Action extends ActionSupport
                 logSkippedAttachment(ATTACHMENT_TYPE_FORM, null, MISSING_ATTACHMENT_METADATA);
                 continue;
             }
+            Object attachmentId = formAttachmentId(formItem);
             try {
                 Path attachedForm = faxManager.renderFaxDocument(loggedInInfo, FaxManager.TransactionType.FORM, createFormTransportContainer(loggedInInfo, formItem, demoNo));
-                addRenderedFaxAttachment(alist, streams, attachedForm, ATTACHMENT_TYPE_FORM, formItem.getFormId());
+                addRenderedFaxAttachment(alist, streams, attachedForm, ATTACHMENT_TYPE_FORM, attachmentId);
             } catch (SecurityException e) {
                 throw e;
             } catch (IOException | SQLException | ServletException | RuntimeException e) {
-                logSkippedAttachment(ATTACHMENT_TYPE_FORM, formItem.getFormId(), e);
+                logSkippedAttachment(ATTACHMENT_TYPE_FORM, attachmentId, e);
             }
         }
+    }
+
+    private Object formAttachmentId(EctFormData.PatientForm formItem) {
+        return formItem.formId;
     }
 
     private FormTransportContainer createFormTransportContainer(LoggedInInfo loggedInInfo, EctFormData.PatientForm formItem, String demoNo)

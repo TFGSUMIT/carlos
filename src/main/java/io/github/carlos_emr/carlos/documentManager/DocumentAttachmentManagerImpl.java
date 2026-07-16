@@ -533,7 +533,9 @@ public class DocumentAttachmentManagerImpl implements DocumentAttachmentManager 
     public Path renderEFormWithAttachments(HttpServletRequest request, HttpServletResponse response) throws PDFGenerationException {
         LoggedInInfo loggedInInfo = LoggedInInfo.getLoggedInInfoFromSession(request);
         String fdid = attributeToString(request.getAttribute("fdid"));
-        String demographicId = attributeToString(request.getAttribute(ATTR_DEMOGRAPHIC_ID));
+        String demographicId = resolveEFormDemographicId(loggedInInfo, fdid,
+                attributeToString(request.getAttribute(ATTR_DEMOGRAPHIC_ID)));
+        request.setAttribute(ATTR_DEMOGRAPHIC_ID, demographicId);
         Path eFormPath = eformDataManager.createEformPDF(loggedInInfo, Integer.parseInt(fdid));
         List<String> attachmentWarnings = initializeAttachmentWarnings(request);
 
@@ -589,8 +591,8 @@ public class DocumentAttachmentManagerImpl implements DocumentAttachmentManager 
     public Integer saveEFormAsEDoc(HttpServletRequest request, HttpServletResponse response) throws PDFGenerationException {
         LoggedInInfo loggedInInfo = LoggedInInfo.getLoggedInInfoFromSession(request);
         String fdid = attributeToString(request.getAttribute("fdid"));
-        String demographicId = attributeToString(request.getAttribute(ATTR_DEMOGRAPHIC_ID));
         Path eFormPath = renderEFormWithAttachments(request, response);
+        String demographicId = attributeToString(request.getAttribute(ATTR_DEMOGRAPHIC_ID));
         return eformDataManager.saveEFormWithAttachmentsAsEDoc(loggedInInfo, fdid, demographicId, eFormPath);
     }
 
@@ -739,8 +741,7 @@ public class DocumentAttachmentManagerImpl implements DocumentAttachmentManager 
         }
         if (Boolean.TRUE.equals(request.getAttribute(SKIP_FORM_ATTACHMENT_RENDERING_ATTRIBUTE))) {
             for (EctFormData.PatientForm form : attachedForms) {
-                String formId = form == null ? null : form.getFormId();
-                recordSkippedAttachment(attachmentWarnings, DocumentType.FORM, formId,
+                recordSkippedAttachment(attachmentWarnings, DocumentType.FORM, formAttachmentId(form),
                         "form attachment rendering skipped for consultation AJAX preview");
             }
             return;
@@ -750,10 +751,14 @@ public class DocumentAttachmentManagerImpl implements DocumentAttachmentManager 
                 recordSkippedAttachment(attachmentWarnings, DocumentType.FORM, null, MISSING_ATTACHMENT_METADATA);
                 continue;
             }
-            String formId = form.getFormId();
+            Object formId = formAttachmentId(form);
             addRenderedAttachmentPDF(pdfDocumentList, attachmentWarnings, DocumentType.FORM, formId,
                     () -> formsManager.renderForm(request, response, form));
         }
+    }
+
+    private Object formAttachmentId(EctFormData.PatientForm form) {
+        return form == null ? null : form.formId;
     }
 
     private List<String> initializeAttachmentWarnings(HttpServletRequest request) {
@@ -779,6 +784,25 @@ public class DocumentAttachmentManagerImpl implements DocumentAttachmentManager 
             throw new PDFGenerationException("Consultation request id is invalid for PDF generation.", resolution.cause());
         }
         throw new PDFGenerationException("Consultation request could not be loaded for PDF generation.");
+    }
+
+    private String resolveEFormDemographicId(LoggedInInfo loggedInInfo, String fdid, String requestDemographicId)
+            throws PDFGenerationException {
+        int parsedFdid;
+        try {
+            parsedFdid = Integer.parseInt(fdid);
+        } catch (NumberFormatException e) {
+            throw new PDFGenerationException("EForm id is invalid for PDF generation.", e);
+        }
+
+        EFormData eFormData = eformDataManager.findByFdid(loggedInInfo, parsedFdid);
+        if (eFormData == null) {
+            throw new PDFGenerationException("EForm PDF generation failed because the eForm was not found.");
+        }
+        if (eFormData.getDemographicId() != null) {
+            return String.valueOf(eFormData.getDemographicId());
+        }
+        return requestDemographicId;
     }
 
     private void recordUnavailableConsultAttachmentWarnings(String requestId, List<String> attachmentWarnings) {
