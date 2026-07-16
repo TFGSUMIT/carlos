@@ -431,13 +431,14 @@ public class EctConsultationFormRequestPrintAction22Action extends ActionSupport
 
     private void appendHRMAttachments(LoggedInInfo loggedInInfo, ArrayList<Object> alist, ArrayList<InputStream> streams, List<HashMap<String, ? extends Object>> attachedHRMDocuments) {
         for (HashMap<String, ? extends Object> attachedHRMDocument : emptyIfNull(attachedHRMDocuments)) {
-            Object hrmDocumentId = attachedHRMDocument == null ? null : attachedHRMDocument.get("id");
-            if (!(hrmDocumentId instanceof Integer)) {
-                logSkippedAttachment(ATTACHMENT_TYPE_HRM, hrmDocumentId, MISSING_ATTACHMENT_METADATA);
+            Object rawHrmDocumentId = attachedHRMDocument == null ? null : attachedHRMDocument.get("id");
+            Integer hrmDocumentId = hrmAttachmentId(rawHrmDocumentId);
+            if (hrmDocumentId == null) {
+                logSkippedAttachment(ATTACHMENT_TYPE_HRM, rawHrmDocumentId, MISSING_ATTACHMENT_METADATA);
                 continue;
             }
             try (ByteOutputStream outputStream = new ByteOutputStream()) {
-                HRMPDFCreator hrmPdf = new HRMPDFCreator(outputStream, (Integer) hrmDocumentId, loggedInInfo);
+                HRMPDFCreator hrmPdf = new HRMPDFCreator(outputStream, hrmDocumentId, loggedInInfo);
                 hrmPdf.printPdf();
                 addRenderedByteAttachment(alist, streams, outputStream);
             } catch (SecurityException e) {
@@ -446,6 +447,20 @@ public class EctConsultationFormRequestPrintAction22Action extends ActionSupport
                 logSkippedAttachment(ATTACHMENT_TYPE_HRM, hrmDocumentId, e);
             }
         }
+    }
+
+    private Integer hrmAttachmentId(Object hrmDocumentId) {
+        if (hrmDocumentId instanceof Number) {
+            return ((Number) hrmDocumentId).intValue();
+        }
+        if (hrmDocumentId instanceof String) {
+            try {
+                return Integer.valueOf((String) hrmDocumentId);
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        return null;
     }
 
     private void addRenderedByteAttachment(ArrayList<Object> alist, ArrayList<InputStream> streams, ByteOutputStream outputStream) {

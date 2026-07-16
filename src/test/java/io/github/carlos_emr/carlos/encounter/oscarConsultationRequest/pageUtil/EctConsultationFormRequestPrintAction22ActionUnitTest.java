@@ -41,6 +41,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -60,6 +61,7 @@ import io.github.carlos_emr.carlos.encounter.data.EctFormData;
 import io.github.carlos_emr.carlos.documentManager.EDoc;
 import io.github.carlos_emr.carlos.documentManager.EDocUtil;
 import io.github.carlos_emr.carlos.form.util.FormTransportContainer;
+import io.github.carlos_emr.carlos.hospitalReportManager.HRMPDFCreator;
 import io.github.carlos_emr.carlos.lab.ca.on.CommonLabResultData;
 import io.github.carlos_emr.carlos.managers.ConsultationManager;
 import io.github.carlos_emr.carlos.managers.FaxManager;
@@ -358,6 +360,30 @@ class EctConsultationFormRequestPrintAction22ActionUnitTest extends CarlosUnitTe
         assertThat(attachments).isEmpty();
         assertThat(streams).isEmpty();
         verifyNoInteractions(faxManager);
+    }
+
+    @Test
+    @DisplayName("should render HRM attachments when id metadata is numeric string")
+    void shouldRenderHRMAttachment_whenIdMetadataIsNumericString() throws Exception {
+        LoggedInInfo loggedInInfo = mock(LoggedInInfo.class);
+        HashMap<String, Object> hrm = new HashMap<>();
+        hrm.put("id", "43");
+        ArrayList<Object> attachments = new ArrayList<>();
+        ArrayList<InputStream> streams = new ArrayList<>();
+
+        try (MockedConstruction<HRMPDFCreator> hrmConstruction = mockConstruction(HRMPDFCreator.class)) {
+            ReflectionTestUtils.invokeMethod(action, "appendHRMAttachments",
+                    loggedInInfo, attachments, streams, List.of(hrm));
+
+            assertThat(attachments).hasSize(1);
+            assertThat(streams).hasSize(1);
+            assertThat(hrmConstruction.constructed()).hasSize(1);
+            org.mockito.Mockito.verify(hrmConstruction.constructed().get(0)).printPdf();
+        } finally {
+            for (InputStream stream : streams) {
+                stream.close();
+            }
+        }
     }
 
     @Test
