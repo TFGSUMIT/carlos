@@ -132,4 +132,16 @@ class EformDataManagerImplCreatePdfUnitTest extends CarlosUnitTestBase {
         verify(securityInfoManager, never()).hasPrivilege(loggedInInfo, "_eform", SecurityInfoManager.READ, null);
         convertToEdocMock.verifyNoInteractions();
     }
+
+    @Test
+    @DisplayName("should throw SecurityException when broad eForm read is denied for lookup")
+    void shouldThrowSecurityException_whenFindByFdidBroadReadDenied() {
+        when(securityInfoManager.hasPrivilege(loggedInInfo, "_eform", SecurityInfoManager.READ, null)).thenReturn(false);
+
+        assertThatThrownBy(() -> manager.findByFdid(loggedInInfo, 77))
+                .isInstanceOf(SecurityException.class)
+                .hasMessageContaining("missing required sec object (_eform)");
+
+        verify(eFormDataDao, never()).find(77);
+    }
 }

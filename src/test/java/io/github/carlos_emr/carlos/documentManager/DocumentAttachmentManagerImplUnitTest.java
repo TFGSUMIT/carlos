@@ -240,8 +240,8 @@ class DocumentAttachmentManagerImplUnitTest extends CarlosUnitTestBase {
     }
 
     @Test
-    @DisplayName("does not reveal missing eForm fdid while resolving attachment demographics")
-    void shouldThrowSecurityException_whenEFormFdidIsMissing() throws Exception {
+    @DisplayName("throws PDFGenerationException for missing eForm after broad read passes")
+    void shouldThrowPdfGenerationException_whenEFormFdidIsMissing() throws Exception {
         request.setAttribute("fdid", "77");
         request.setAttribute("demographicId", "999");
         when(eformDataManager.findByFdid(loggedInInfo, 77)).thenReturn(null);
@@ -251,8 +251,8 @@ class DocumentAttachmentManagerImplUnitTest extends CarlosUnitTestBase {
                     .thenReturn(loggedInInfo);
 
             assertThatThrownBy(() -> manager.saveEFormAsEDoc(request, response))
-                    .isInstanceOf(SecurityException.class)
-                    .hasMessageContaining("missing required sec object (_eform)");
+                    .isInstanceOf(PDFGenerationException.class)
+                    .hasMessageContaining("EForm could not be loaded for PDF generation");
 
             verify(eformDataManager, never()).createEformPDF(loggedInInfo, 77);
         }

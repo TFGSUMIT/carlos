@@ -797,7 +797,7 @@ public class DocumentAttachmentManagerImpl implements DocumentAttachmentManager 
 
         EFormData eFormData = eformDataManager.findByFdid(loggedInInfo, parsedFdid);
         if (eFormData == null) {
-            throw new SecurityException("missing required sec object (_eform)");
+            throw new PDFGenerationException("EForm could not be loaded for PDF generation.");
         }
         if (eFormData.getDemographicId() != null) {
             return String.valueOf(eFormData.getDemographicId());

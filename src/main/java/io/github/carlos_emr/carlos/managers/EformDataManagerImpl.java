@@ -169,7 +169,7 @@ public class EformDataManagerImpl implements EformDataManager {
 
     public EFormData findByFdid(LoggedInInfo loggedInInfo, Integer fdid) {
         if (!securityInfoManager.hasPrivilege(loggedInInfo, "_eform", SecurityInfoManager.READ, null)) {
-            throw new RuntimeException("missing required sec object (_eform)");
+            throw new SecurityException("missing required sec object (_eform)");
         }
         return eFormDataDao.find(fdid);
     }
