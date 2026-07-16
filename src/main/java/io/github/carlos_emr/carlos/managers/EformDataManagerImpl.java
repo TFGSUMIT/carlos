@@ -245,14 +245,37 @@ public class EformDataManagerImpl implements EformDataManager {
         ArrayList<HashMap<String, ? extends Object>> allHRMDocuments = HRMUtil.listHRMDocuments(loggedInInfo, "report_date", false, demographicId, false);
         ArrayList<HashMap<String, ? extends Object>> filteredHRMDocuments = new ArrayList<>(attachedHRMDocumentIds.size());
         for (String hrmId : attachedHRMDocumentIds) {
+            Integer attachedHrmId = hrmAttachmentId(hrmId);
+            if (attachedHrmId == null) {
+                continue;
+            }
             for (HashMap<String, ? extends Object> hrmDocument : allHRMDocuments) {
-                if (Integer.parseInt(hrmId) == (Integer) hrmDocument.get("id")) {
+                if (attachedHrmId.equals(hrmAttachmentId(hrmDocument))) {
                     filteredHRMDocuments.add(hrmDocument);
+                    break;
                 }
             }
         }
         //return the subset of listHRMDocuments that is attached
         return filteredHRMDocuments;
+    }
+
+    private Integer hrmAttachmentId(HashMap<String, ? extends Object> hrmDocument) {
+        return hrmDocument == null ? null : hrmAttachmentId(hrmDocument.get("id"));
+    }
+
+    private Integer hrmAttachmentId(Object hrmDocumentId) {
+        if (hrmDocumentId instanceof Number) {
+            return ((Number) hrmDocumentId).intValue();
+        }
+        if (hrmDocumentId instanceof String) {
+            try {
+                return Integer.valueOf((String) hrmDocumentId);
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        return null;
     }
 
     public List<EctFormData.PatientForm> getFormsAttachedToEForm(LoggedInInfo loggedInInfo, String fdid, String demographicId) {

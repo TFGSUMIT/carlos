@@ -1,9 +1,15 @@
 package io.github.carlos_emr.carlos.managers;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+
 import io.github.carlos_emr.carlos.commn.dao.EFormDataDao;
 import io.github.carlos_emr.carlos.commn.model.EFormData;
 import io.github.carlos_emr.carlos.documentManager.ConvertToEdoc;
 import io.github.carlos_emr.carlos.documentManager.DocumentAttachmentManager;
+import io.github.carlos_emr.carlos.commn.model.enumerator.DocumentType;
+import io.github.carlos_emr.carlos.hospitalReportManager.HRMUtil;
 import io.github.carlos_emr.carlos.test.unit.CarlosUnitTestBase;
 import io.github.carlos_emr.carlos.utility.LoggedInInfo;
 import io.github.carlos_emr.carlos.utility.PDFGenerationException;
@@ -16,6 +22,7 @@ import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.MockitoAnnotations;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -143,5 +150,26 @@ class EformDataManagerImplCreatePdfUnitTest extends CarlosUnitTestBase {
                 .hasMessageContaining("missing required sec object (_eform)");
 
         verify(eFormDataDao, never()).find(77);
+    }
+
+    @Test
+    @DisplayName("should match attached eForm HRMs when id metadata is numeric string")
+    void shouldMatchAttachedEFormHrmDocuments_whenIdMetadataIsNumericString() {
+        HashMap<String, Object> hrmDocument = new HashMap<>();
+        hrmDocument.put("id", "43");
+        ArrayList<HashMap<String, ? extends Object>> allHrmDocuments = new ArrayList<>();
+        allHrmDocuments.add(hrmDocument);
+        when(documentAttachmentManager.getEFormAttachments(loggedInInfo, 77, DocumentType.HRM, 123))
+                .thenReturn(List.of("43"));
+
+        try (MockedStatic<HRMUtil> hrmUtilMock = mockStatic(HRMUtil.class)) {
+            hrmUtilMock.when(() -> HRMUtil.listHRMDocuments(loggedInInfo, "report_date", false, "123", false))
+                    .thenReturn(allHrmDocuments);
+
+            ArrayList<HashMap<String, ? extends Object>> result =
+                    manager.getHRMDocumentsAttachedToEForm(loggedInInfo, "77", "123");
+
+            assertThat(result).containsExactly(hrmDocument);
+        }
     }
 }
