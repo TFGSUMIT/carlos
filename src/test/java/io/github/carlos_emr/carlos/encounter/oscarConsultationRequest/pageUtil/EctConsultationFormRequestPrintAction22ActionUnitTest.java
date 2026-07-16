@@ -45,11 +45,17 @@ import jakarta.servlet.ServletResponse;
 
 import io.github.carlos_emr.carlos.commn.dao.ConsultationRequestDao;
 import io.github.carlos_emr.carlos.commn.dao.EncounterFormDao;
+import io.github.carlos_emr.carlos.commn.dao.PatientLabRoutingDao;
+import io.github.carlos_emr.carlos.commn.dao.ProviderLabRoutingDao;
+import io.github.carlos_emr.carlos.commn.dao.QueueDocumentLinkDao;
+import io.github.carlos_emr.carlos.commn.model.ConsultationRequest;
 import io.github.carlos_emr.carlos.commn.model.EFormData;
 import io.github.carlos_emr.carlos.commn.model.EncounterForm;
 import io.github.carlos_emr.carlos.encounter.data.EctFormData;
 import io.github.carlos_emr.carlos.documentManager.EDoc;
+import io.github.carlos_emr.carlos.documentManager.EDocUtil;
 import io.github.carlos_emr.carlos.form.util.FormTransportContainer;
+import io.github.carlos_emr.carlos.lab.ca.on.CommonLabResultData;
 import io.github.carlos_emr.carlos.managers.ConsultationManager;
 import io.github.carlos_emr.carlos.managers.FaxManager;
 import io.github.carlos_emr.carlos.managers.SecurityInfoManager;
@@ -84,6 +90,9 @@ class EctConsultationFormRequestPrintAction22ActionUnitTest extends CarlosUnitTe
     private MockHttpServletResponse response;
     private FaxManager originalFaxManager;
     private FaxManager faxManager;
+    private SecurityInfoManager securityInfoManager;
+    private ConsultationManager consultationManager;
+    private ConsultationRequestDao consultationRequestDao;
     private EctConsultationFormRequestPrintAction22Action action;
 
     @BeforeEach
@@ -95,11 +104,17 @@ class EctConsultationFormRequestPrintAction22ActionUnitTest extends CarlosUnitTe
         servletActionContextMock.when(ServletActionContext::getRequest).thenReturn(request);
         servletActionContextMock.when(ServletActionContext::getResponse).thenReturn(response);
 
-        registerMock(SecurityInfoManager.class, mock(SecurityInfoManager.class));
-        registerMock(ConsultationManager.class, mock(ConsultationManager.class));
-        registerMock(ConsultationRequestDao.class, mock(ConsultationRequestDao.class));
+        securityInfoManager = mock(SecurityInfoManager.class);
+        consultationManager = mock(ConsultationManager.class);
+        consultationRequestDao = mock(ConsultationRequestDao.class);
+        registerMock(SecurityInfoManager.class, securityInfoManager);
+        registerMock(ConsultationManager.class, consultationManager);
+        registerMock(ConsultationRequestDao.class, consultationRequestDao);
         EncounterFormDao encounterFormDao = mock(EncounterFormDao.class);
         registerMock(EncounterFormDao.class, encounterFormDao);
+        registerMock(PatientLabRoutingDao.class, mock(PatientLabRoutingDao.class));
+        registerMock(ProviderLabRoutingDao.class, mock(ProviderLabRoutingDao.class));
+        registerMock(QueueDocumentLinkDao.class, mock(QueueDocumentLinkDao.class));
         when(encounterFormDao.findByFormName("Annual Review & Care+"))
                 .thenReturn(List.of(encounterForm("Annual Review & Care+")));
         faxManager = mock(FaxManager.class);
@@ -281,6 +296,42 @@ class EctConsultationFormRequestPrintAction22ActionUnitTest extends CarlosUnitTe
         assertThat(attachments).isEmpty();
         assertThat(streams).isEmpty();
         verifyNoInteractions(faxManager);
+    }
+
+    @Test
+    @DisplayName("should fail direct print when any attachment is skipped")
+    void shouldFailDirectPrint_whenAttachmentSkipped() throws Exception {
+        LoggedInInfo loggedInInfo = mock(LoggedInInfo.class);
+        LoggedInInfo.setLoggedInInfoIntoSession(request.getSession(), loggedInInfo);
+        request.addParameter("reqId", "9");
+        request.addParameter("demographicNo", "456");
+        ConsultationRequest consultationRequest = new ConsultationRequest();
+        consultationRequest.setDemographicId(456);
+        EFormData eFormData = new EFormData();
+        eFormData.setId(915);
+        when(securityInfoManager.hasPrivilege(loggedInInfo, "_con", "r", null)).thenReturn(true);
+        when(consultationRequestDao.find(9)).thenReturn(consultationRequest);
+        when(consultationManager.getAttachedEForms("9")).thenReturn(List.of(eFormData));
+        when(faxManager.renderFaxDocument(loggedInInfo, FaxManager.TransactionType.EFORM, 915, 456))
+                .thenReturn(null);
+        when(consultationManager.getAttachedHRMDocuments(loggedInInfo, "456", "9"))
+                .thenReturn(new ArrayList<>());
+        when(consultationManager.getAttachedForms(loggedInInfo, 9, 456)).thenReturn(List.of());
+
+        try (MockedStatic<EDocUtil> eDocUtilMock = mockStatic(EDocUtil.class);
+                MockedConstruction<CommonLabResultData> ignoredLabs = mockConstruction(CommonLabResultData.class,
+                        (mock, context) -> when(mock.populateLabResultsData(loggedInInfo, "456", "9", CommonLabResultData.ATTACHED))
+                                .thenReturn(new ArrayList<>()));
+                MockedConstruction<ConsultationPDFCreator> ignoredPdf = mockConstruction(ConsultationPDFCreator.class)) {
+            eDocUtilMock.when(() -> EDocUtil.listDocs(loggedInInfo, "456", "9", EDocUtil.ATTACHED))
+                    .thenReturn(new ArrayList<>());
+
+            String result = action.execute();
+
+            assertThat(result).isEqualTo("error");
+            assertThat(request.getAttribute("printError")).isEqualTo(Boolean.TRUE);
+            assertThat(response.getContentAsByteArray()).isEmpty();
+        }
     }
 
     private void appendDocumentAttachments(ArrayList<Object> attachments, ArrayList<InputStream> streams, List<EDoc> docs) {

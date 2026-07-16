@@ -47,6 +47,8 @@ public final class FormViewRoutes {
             "form/RHPrevention",
             "form/AddRHWorkFlow",
             "form/BCAR2020");
+    private static final Set<String> ALLOWED_LEGACY_FORM_DO_ACTIONS = Set.of(
+            "formBPMH");
     private static final Set<String> ALLOWED_WILDCARD_FORM_VIEWS =
             Collections.unmodifiableSet(new LinkedHashSet<>(Arrays.asList(
                     "addRhInjection",
@@ -251,6 +253,13 @@ public final class FormViewRoutes {
         }
         if ("/form/pharmaForms/formBPMH.jsp".equals(pathOnly)) {
             return "/formBPMH" + query;
+        }
+        if (pathOnly.endsWith(".do")) {
+            String actionName = pathOnly.substring(1, pathOnly.length() - ".do".length());
+            if (ALLOWED_LEGACY_FORM_DO_ACTIONS.contains(actionName)) {
+                return "/" + actionName + query;
+            }
+            return null;
         }
         if (!pathOnly.startsWith(PUBLIC_FORM_PREFIX)) {
             return null;

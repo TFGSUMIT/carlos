@@ -66,6 +66,37 @@ class FormForward2ActionUnitTest extends CarlosUnitTestBase {
     }
 
     @Test
+    @DisplayName("should resolve allowed legacy do form routes")
+    void shouldResolveAllowedLegacyDoFormRoutes() throws Exception {
+        SecurityInfoManager securityInfoManager = mock(SecurityInfoManager.class);
+        registerMock(SecurityInfoManager.class, securityInfoManager);
+        registerMock(EncounterFormDao.class, mock(EncounterFormDao.class));
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/form/forward");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        request.setContextPath("/carlos");
+        request.addParameter("demographic_no", "123");
+        request.addParameter("formname", "BPMH");
+        when(securityInfoManager.hasPrivilege(any(), eq("_form"), eq(SecurityInfoManager.READ), eq("123")))
+                .thenReturn(true);
+
+        try (MockedStatic<ServletActionContext> servletActionContext = mockStatic(ServletActionContext.class);
+                MockedConstruction<FrmData> frmDataConstruction = mockConstruction(FrmData.class,
+                        (frmData, context) -> when(frmData.getShortcutFormValue("123", "BPMH"))
+                                .thenReturn(new String[]{"/formBPMH.do?demographic_no=", "3"}))) {
+            servletActionContext.when(ServletActionContext::getRequest).thenReturn(request);
+            servletActionContext.when(ServletActionContext::getResponse).thenReturn(response);
+
+            FormForward2Action action = new FormForward2Action();
+
+            assertThat(action.execute()).isEqualTo(ActionSupport.NONE);
+            assertThat(response.getStatus()).isEqualTo(302);
+            assertThat(response.getRedirectedUrl())
+                    .isEqualTo("/carlos/formBPMH?demographic_no=123&formId=3");
+            assertThat(frmDataConstruction.constructed()).hasSize(1);
+        }
+    }
+
+    @Test
     @DisplayName("should return bad request when form name is missing")
     void shouldReturnBadRequest_whenFormNameIsMissing() throws Exception {
         SecurityInfoManager securityInfoManager = mock(SecurityInfoManager.class);

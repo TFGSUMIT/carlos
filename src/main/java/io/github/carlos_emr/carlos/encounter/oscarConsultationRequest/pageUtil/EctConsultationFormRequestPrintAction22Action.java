@@ -114,6 +114,7 @@ public class EctConsultationFormRequestPrintAction22Action extends ActionSupport
     private static final String UNREADABLE_ATTACHMENT_FILE = "unreadable attachment file";
     private static final String UNREADABLE_TEMPORARY_PDF = "unreadable temporary PDF";
     private transient SecurityInfoManager securityInfoManager = SpringUtils.getBean(SecurityInfoManager.class);
+    private int skippedAttachmentCount;
 
     private transient ConsultationManager consultationManager = SpringUtils.getBean(ConsultationManager.class);
     private transient ConsultationRequestDao consultationRequestDao = SpringUtils.getBean(ConsultationRequestDao.class);
@@ -136,6 +137,7 @@ public class EctConsultationFormRequestPrintAction22Action extends ActionSupport
     @SuppressFBWarnings(value = "PATH_TRAVERSAL_IN", justification = "path validated for directory containment via PathValidationUtils before use")
     @Override
     public String execute() {
+        skippedAttachmentCount = 0;
         LoggedInInfo loggedInInfo = LoggedInInfo.getLoggedInInfoFromSession(request);
 
         if (!securityInfoManager.hasPrivilege(loggedInInfo, "_con", "r", null)) {
@@ -195,23 +197,29 @@ public class EctConsultationFormRequestPrintAction22Action extends ActionSupport
             List<EctFormData.PatientForm> forms = consultationManager.getAttachedForms(loggedInInfo, Integer.parseInt(reqId), Integer.parseInt(demoNo));
             appendFormAttachments(loggedInInfo, alist, streams, forms, demoNo);
 
-            if (alist.size() > 0) {
+            if (skippedAttachmentCount > 0) {
+                error = "AttachmentSkipped";
+                exception = new IllegalStateException("One or more consultation attachments could not be included");
+            } else if (alist.size() > 0) {
 
                 bos = new ByteOutputStream();
                 int skippedFiles = ConcatPDF.concat(alist, bos);
                 if (skippedFiles > 0) {
-                    logSkippedAttachment("MERGE", skippedFiles, "PDF merge skipped input files");
+                    recordSkippedAttachment("MERGE", skippedFiles, "PDF merge skipped input files");
+                    error = "AttachmentSkipped";
+                    exception = new IllegalStateException("One or more consultation attachments could not be included");
+                } else {
+                    if (response.isCommitted()) {
+                        throw new IOException("Consultation print response committed before PDF output");
+                    }
+                    response.setContentType("application/pdf"); // octet-stream
+                    response.setHeader(
+                            "Content-Disposition",
+                            "inline; filename=\"combinedPDF-"
+                                    + UtilDateUtilities.getToday("yyyy-mm-dd.hh.mm.ss")
+                                    + ".pdf\"");
+                    response.getOutputStream().write(bos.getBytes(), 0, bos.getCount());
                 }
-                if (response.isCommitted()) {
-                    throw new IOException("Consultation print response committed before PDF output");
-                }
-                response.setContentType("application/pdf"); // octet-stream
-                response.setHeader(
-                        "Content-Disposition",
-                        "inline; filename=\"combinedPDF-"
-                                + UtilDateUtilities.getToday("yyyy-mm-dd.hh.mm.ss")
-                                + ".pdf\"");
-                response.getOutputStream().write(bos.getBytes(), 0, bos.getCount());
             }
 
         } catch (DocumentException de) {
@@ -288,7 +296,7 @@ public class EctConsultationFormRequestPrintAction22Action extends ActionSupport
         try {
             Files.deleteIfExists(attachmentPath);
         } catch (IOException e) {
-            logSkippedAttachment(attachmentType, attachmentId, "unable to delete temporary rendered PDF", e);
+            logAttachmentIssue(attachmentType, attachmentId, "unable to delete temporary rendered PDF", e);
         }
     }
 
@@ -500,22 +508,41 @@ public class EctConsultationFormRequestPrintAction22Action extends ActionSupport
     }
 
     private void logSkippedAttachment(String attachmentType, Object attachmentId, String reason) {
-        logSkippedAttachment(attachmentType, attachmentId, reason, null);
+        recordSkippedAttachment(attachmentType, attachmentId, reason, null);
+    }
+
+    private void logSkippedAttachment(String attachmentType, Object attachmentId, String reason, Throwable cause) {
+        recordSkippedAttachment(attachmentType, attachmentId, reason, cause);
     }
 
     private void logSkippedAttachment(String attachmentType, Object attachmentId, Throwable cause) {
         String reason = cause == null ? "unknown error" : cause.getClass().getName();
-        logSkippedAttachment(attachmentType, attachmentId, reason, cause);
+        recordSkippedAttachment(attachmentType, attachmentId, reason, cause);
     }
 
-    private void logSkippedAttachment(String attachmentType, Object attachmentId, String reason, Throwable cause) {
+    private void recordSkippedAttachment(String attachmentType, Object attachmentId, String reason) {
+        recordSkippedAttachment(attachmentType, attachmentId, reason, null);
+    }
+
+    private void recordSkippedAttachment(String attachmentType, Object attachmentId, String reason, Throwable cause) {
+        skippedAttachmentCount++;
+        logAttachmentWarning("Skipped consultation print attachment", attachmentType, attachmentId, reason, cause);
+    }
+
+    private void logAttachmentIssue(String attachmentType, Object attachmentId, String reason, Throwable cause) {
+        logAttachmentWarning("Consultation print attachment issue", attachmentType, attachmentId, reason, cause);
+    }
+
+    private void logAttachmentWarning(String message, String attachmentType, Object attachmentId, String reason, Throwable cause) {
         if (logger.isWarnEnabled()) {
             if (cause == null) {
-                logger.warn("Skipped consultation print attachment type={} id={} while rendering PDF package: {}",
-                        LogSafe.sanitize(attachmentType), LogSafe.sanitize(String.valueOf(attachmentId)), LogSafe.sanitize(reason));
+                logger.warn("{} type={} id={} while rendering PDF package: {}",
+                        message, LogSafe.sanitize(attachmentType), LogSafe.sanitize(String.valueOf(attachmentId)),
+                        LogSafe.sanitize(reason));
             } else {
-                logger.warn("Skipped consultation print attachment type={} id={} while rendering PDF package: {}",
-                        LogSafe.sanitize(attachmentType), LogSafe.sanitize(String.valueOf(attachmentId)), LogSafe.sanitize(reason), cause);
+                logger.warn("{} type={} id={} while rendering PDF package: {}",
+                        message, LogSafe.sanitize(attachmentType), LogSafe.sanitize(String.valueOf(attachmentId)),
+                        LogSafe.sanitize(reason), cause);
             }
         }
     }

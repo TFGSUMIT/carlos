@@ -86,6 +86,18 @@ class FormShortcutRouteResolverTest {
     }
 
     @Test
+    void shouldResolveAllowedLegacyDoActionRoutes() {
+        String route = FormShortcutRouteResolver.resolve(
+                new String[] {"../formBPMH.do?demographic_no=", "9"},
+                "3",
+                "9",
+                null,
+                null);
+
+        assertThat(route).isEqualTo("/formBPMH?demographic_no=3&formId=9");
+    }
+
+    @Test
     void shouldEncodeQueryValues_whenOptionalParametersContainSpaces() {
         String route = FormShortcutRouteResolver.resolve(
                 new String[] {"../form/formannual.jsp?demographic_no=", "9"},

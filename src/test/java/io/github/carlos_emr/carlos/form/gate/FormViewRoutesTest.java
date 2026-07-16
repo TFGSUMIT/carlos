@@ -53,6 +53,8 @@ class FormViewRoutesTest {
                 .isEqualTo("/form/forwardshortcutname?formname=Rourke");
         assertThat(FormViewRoutes.resolveActionPath("/form/pharmaForms/formBPMH.jsp"))
                 .isEqualTo("/formBPMH");
+        assertThat(FormViewRoutes.resolveActionPath("../formBPMH.do?demographic_no="))
+                .isEqualTo("/formBPMH?demographic_no=");
     }
 
     @Test
